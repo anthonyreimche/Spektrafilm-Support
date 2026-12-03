@@ -27,6 +27,8 @@ const NEUTRALS = [[GREY, GREY, GREY], [GREY * 4, GREY * 4, GREY * 4], [GREY / 4,
 // A muted red, green and blue around mid-grey.
 const COLOURS = [[0.3, 0.12, 0.1], [0.1, 0.25, 0.1], [0.08, 0.12, 0.3]];
 const AMOUNTS = [0, 0.5, 1, 1.5, 2];
+// A value typed past the slider's low end is stored as typed.
+const BELOW = -0.5;
 
 const stocks = ["kodak_portra_400", "kodak_vision3_250d", "fujifilm_velvia_100", "kodak_ektachrome_100"]
   .map((id) => FILM_STOCKS.findIndex((s) => s.id === id));
@@ -45,6 +47,7 @@ const castStocks = FILM_STOCKS.map((s, k) => (s.kind === "bw" ? -1 : k)).filter(
   for (const stock of stocks)
     for (const sfCouplerAmt of AMOUNTS)
       jobs.push({ stock, settings: { sfCouplerAmt }, scenes: [...NEUTRALS, ...COLOURS] });
+  for (const stock of stocks) jobs.push({ stock, settings: { sfCouplerAmt: BELOW }, scenes: [...NEUTRALS, ...COLOURS] });
   const castJobs = [];
   for (const stock of castStocks)
     for (const sfCouplerAmt of HIGH)
@@ -86,6 +89,10 @@ const castStocks = FILM_STOCKS.map((s, k) => (s.kind === "bw" ? -1 : k)).filter(
         `${stops[stops.length - 1].toFixed(3)} stop`,
       );
     });
+    const below = of(stock, BELOW);
+    const off = of(stock, 0);
+    const apart = Math.max(...below.flatMap((c, n) => c.map((v, i) => Math.abs(v - off[n][i]))));
+    check(`${label}: a negative Couplers value prints as 0`, apart === 0, `largest difference ${apart.toExponential(2)}`);
     const colourful = runs.map((r) => COLOURS.reduce((s, _, i) => s + saturation(r[NEUTRALS.length + i]), 0) / COLOURS.length);
     check(
       `${label}: colours grow more saturated as Couplers rises`,

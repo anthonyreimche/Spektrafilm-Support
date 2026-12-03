@@ -121,10 +121,11 @@ vec3 sf_develop(sampler2D curves, float row, float rows, vec2 le, vec3 logf, vec
 // differences in how a neutral exposes the three layers become a colour cast on
 // every neutral, and past it the shift has several roots and the frame goes
 // blotchy. Above the default the amount eases towards SF_COUPLER_MARGIN of the
-// fold and never reaches it; at or below the default it is unchanged.
+// fold and never reaches it; from 0 to the default it is unchanged. A value
+// typed below 0 is stored as typed, and develops as 0.
 const float SF_COUPLER_MARGIN = 0.8;
 float sf_coupler_ease(float amount, float donorSlope) {
-  if (amount <= 1.0) return amount;
+  if (amount <= 1.0) return max(amount, 0.0);
   float span = SF_COUPLER_MARGIN / max(donorSlope, 1e-4) - 1.0;
   if (span <= 0.0) return 1.0;
   return 1.0 + span * tanh((amount - 1.0) / span);
