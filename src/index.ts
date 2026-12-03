@@ -15,7 +15,7 @@
 // the tone rendering, so the view transform is a plain encode with the base
 // curve off.
 
-import { FILM_HELPERS, N_WL, filmGlsl } from "./film-glsl";
+import { FILM_HELPERS, FILM_STAGE_HELPERS, N_WL, filmGlsl } from "./film-glsl";
 import { FILM_STOCKS, type FilmStockData, type FilmFx } from "./stocks_data.generated";
 
 // ─── Minimal SafeLight API surface ───────────────────────────────────────────
@@ -74,6 +74,10 @@ interface ProcessingStageContribution {
   // version 2, the clip written ahead of its block and outside its own gate.
   // Hosts before process versions ignore it.
   space?: { encoding: "linear" | "perceptual"; primaries?: "rec709" | "rec2020" };
+  // While every listed uniform holds its value the host leaves the stage out of
+  // the program, so it must change nothing then. Ignored on a stage that
+  // produces values; hosts before Safelight 3.2.1 ignore it.
+  dormantWhen?: Readonly<Record<string, number>>;
 }
 
 interface StageTextureData {
@@ -122,6 +126,8 @@ interface SliderProps {
   defaultValue?: number;
   onChange: (value: number) => void;
   onCommit?: () => void;
+  /** Needs Safelight 3.2.9. */
+  title?: string;
 }
 
 interface SelectGroup { title?: string; items: { value: string; label: string }[]; }
@@ -130,12 +136,13 @@ interface SelectGroup { title?: string; items: { value: string; label: string }[
 // a runtime-loaded bundle can't, since the app's Tailwind build never scans it.
 interface UiKit {
   Button: Component<{ variant?: "primary" | "secondary" | "ghost" | "danger"; size?: "sm" | "md"; full?: boolean; title?: string; onClick?: () => void }>;
-  Select: Component<{ value: string; onChange: (value: string) => void; groups: SelectGroup[]; ariaLabel?: string }>;
-  Field: Component<{ label?: ReactNode; hint?: ReactNode }>;
-  Section: Component<{ key?: string; title: ReactNode; right?: ReactNode }>;
+  Select: Component<{ value: string; onChange: (value: string) => void; groups: SelectGroup[]; ariaLabel?: string; title?: string }>;
+  Field: Component<{ label?: ReactNode }>;
+  Section: Component<{
+    key?: string; title: ReactNode; right?: ReactNode; titleTip?: string;
+    collapsible?: boolean; defaultOpen?: boolean;
+  }>;
   Stack: Component<{ gap?: number; style?: Record<string, string | number> }>;
-  Row: Component<{ gap?: number; align?: string; style?: Record<string, string | number> }>;
-  tokens: Record<"textPrimary" | "textSecondary" | "surface2", string>;
 }
 
 interface DevelopState {
@@ -187,6 +194,11 @@ const STAGE_ID = "spektrafilm-support.film";
 const HAL_ID = "spektrafilm-support.halation";
 const GRAIN_ID = "spektrafilm-support.grain";
 
+// The panel's name, as its header, the View menu and a mask's Adjust button
+// show it; its history steps take it too, and so do the stage names the Save
+// preset list shows beside core's own Grain and Halation.
+const PANEL_TITLE = "Spektrafilm Support";
+
 // Sentinel stock id meaning "off" (index -1 in the bag): the film stage passes
 // lin through and the effects go inert. See the panel's picker.
 const NONE_ID = "none";
@@ -216,7 +228,6 @@ const DEFAULT_FX: FilmFx = {
   grainScale: [1, 1, 1.5], grainAreaUm2: 0.2, grainBlur: 0.65, glare: 0.03,
 };
 
-// Format a JS number triple as a GLSL vec3 literal (baked per-stock constants).
 const vec3lit = (v: readonly [number, number, number]) =>
   `vec3(${v.map((x) => x.toFixed(4)).join(", ")})`;
 
@@ -233,12 +244,42 @@ function stockConsts(stock: FilmStockData): StockConst[] {
   }));
 }
 
+const constNumbers = (consts: readonly StockConst[], name: string): number[] => {
+  const c = consts.find((k) => k.name === name);
+  if (!c) throw new Error(`Spektrafilm: no ${name} among the stock's constants`);
+  const args = c.value.slice(c.value.indexOf("(") + 1, c.value.lastIndexOf(")"));
+  return args.split(",").map(Number);
+};
+
+/** The steepest rise, per unit log exposure, of the coupler donor a neutral
+ *  releases into any one layer: the neutral shift x − amount · donor(x) stops
+ *  rising with x, and so folds, at an amount of 1 / this. 0 without couplers. */
+export function couplerDonorSlope(stock: FilmStockData): number {
+  const consts = stockConsts(stock);
+  const columns = ["sfCoup0", "sfCoup1", "sfCoup2"].map((n) => constNumbers(consts, n));
+  const [lo, hi] = constNumbers(consts, "sfLeFilm");
+  const positive = consts.find((c) => c.name === "sfPositive")?.value === "true";
+  const curves = stock.filmCurves();
+  const step = (hi - lo) / 255;
+  let steepest = 0;
+  for (let i = 0; i < 255; i++) {
+    const rise = [0, 1, 2].map((ch) => (curves[(i + 1) * 4 + ch] - curves[i * 4 + ch]) / step * (positive ? -1 : 1));
+    for (const column of columns)
+      steepest = Math.max(steepest, rise.reduce((sum, r, ch) => sum + r * column[ch], 0));
+  }
+  return steepest;
+}
+
 /** Every stock's constants as const arrays (`helpers`), and the declarations
  *  that pick the photo's stock's entries out of them by `sfK` (`select`). */
 function stockConstArrays(stocks: readonly FilmStockData[]): { helpers: string; select: string } {
-  const layout = stockConsts(stocks[0]);
+  const withDerived = (s: FilmStockData): StockConst[] => [
+    ...stockConsts(s),
+    { type: "float", name: "sfCouplerSlope", value: couplerDonorSlope(s).toFixed(6) },
+  ];
+  const layout = withDerived(stocks[0]);
   const perStock = stocks.map((s) => {
-    const own = new Map(stockConsts(s).map((c) => [c.name, c]));
+    const own = new Map(withDerived(s).map((c) => [c.name, c]));
     return layout.map((c) => {
       const mine = own.get(c.name);
       if (!mine || mine.type !== c.type) throw new Error(`Spektrafilm: stock ${s.id} has no ${c.type} ${c.name}`);
@@ -295,7 +336,7 @@ export function buildStage(stocks: readonly FilmStockData[] = FILM_STOCKS): Proc
   const consts = stockConstArrays(stocks);
   return {
     id: STAGE_ID,
-    name: "Spektrafilm",
+    name: `${PANEL_TITLE} film`,
     phase: "tone-map",
     uniforms,
     textures: [
@@ -307,6 +348,7 @@ export function buildStage(stocks: readonly FilmStockData[] = FILM_STOCKS): Proc
       FILM_HELPERS,
       `const int SF_STOCKS = ${stocks.length};`,
       `const float SF_TC_SIZE = ${stocks[0].tcSize}.0;`,
+      FILM_STAGE_HELPERS,
       consts.helpers,
     ].join("\n"),
     glsl: filmGlsl(consts.select),
@@ -365,10 +407,11 @@ export function buildHalationStage(stocks: readonly FilmStockData[] = FILM_STOCK
     : "";
   return {
     id: HAL_ID,
-    name: "Halation",
+    name: `${PANEL_TITLE} halation`,
     phase: "effects",
     priority: 50,
     space: { encoding: "perceptual" },
+    dormantWhen: { sfHalAmount: 0 },
     ...(perStock ? { consumes: ["spektrafilmStock"] } : {}),
     uniforms: [
       { key: "sfHalAmount", glslType: "float", default: 0, range: { min: 0, max: 1, step: 0.01 }, label: "Halation" },
@@ -443,10 +486,11 @@ export function buildGrainStage(stocks: readonly FilmStockData[] = FILM_STOCKS):
     : "";
   return {
     id: GRAIN_ID,
-    name: "Grain",
+    name: `${PANEL_TITLE} grain`,
     phase: "effects",
     priority: 60,
     space: { encoding: "perceptual" },
+    dormantWhen: { sfGrainAmount: 0 },
     ...(perStock ? { consumes: ["spektrafilmStock"] } : {}),
     uniforms: [
       { key: "sfGrainAmount", glslType: "float", default: 0, range: { min: 0, max: 1, step: 0.01 }, label: "Grain" },
@@ -550,33 +594,38 @@ function uploadStocks(api: SafelightAPI): void {
 // One source of truth for the panel's sliders, their defaults, AND the reset
 // maps — grouped into the collapsible sections the panel renders, so a control,
 // its default and its section can never drift apart.
-interface Ctrl { stage: string; key: string; label: string; min: number; max: number; dflt: number; step: number; }
+interface Ctrl { stage: string; key: string; label: string; min: number; max: number; dflt: number; step: number; tip?: string; }
 interface PanelSection { id: string; title: string; hint: string; ctrls: Ctrl[]; }
 
+// Labels fit core's 80px slider label column at Larger text, as core's own do;
+// the tooltip carries the full name.
+const EXPOSURE: Ctrl = { stage: STAGE_ID, key: "sfExposure", label: "Exposure", min: -3, max: 3, dflt: 0, step: 0.01, tip: "Film exposure, in stops" };
+const PRINT_EXPOSURE: Ctrl = { stage: STAGE_ID, key: "sfPrintExp", label: "Print", min: 0.2, max: 3, dflt: 1, step: 0.01, tip: "Print exposure: the enlarger's lamp time" };
+const COUPLERS: Ctrl = { stage: STAGE_ID, key: "sfCouplerAmt", label: "Couplers", min: 0, max: 2, dflt: 1, step: 0.01, tip: "DIR coupler amount: inter-layer colour cross-talk. 0 is off: flatter, less saturated. Above 1 it eases off before neutrals take a cast" };
+const FILT_M: Ctrl = { stage: STAGE_ID, key: "sfFiltM", label: "Filtration M", min: -100, max: 100, dflt: 0, step: 1, tip: "Enlarger colour-head magenta filtration" };
+const FILT_Y: Ctrl = { stage: STAGE_ID, key: "sfFiltY", label: "Filtration Y", min: -100, max: 100, dflt: 0, step: 1, tip: "Enlarger colour-head yellow filtration" };
+const contrast = (label: string, tip: string): Ctrl =>
+  ({ stage: STAGE_ID, key: "sfContrast", label, min: 0.5, max: 2, dflt: 1, step: 0.01, tip });
+
 // Film controls differ by path: negatives expose the full enlarger-print chain;
-// slides (reversal) have no print, so only Exposure / Coupler Amount / a film-
-// curve Contrast apply (mirrors buildStage's per-path uniform set).
+// slides (reversal) have no print, so only Exposure / Couplers / a film-curve
+// Contrast apply (mirrors buildStage's per-path uniform set).
 const FILM_CTRLS_NEG: Ctrl[] = [
-  { stage: STAGE_ID, key: "sfExposure", label: "Exposure", min: -3, max: 3, dflt: 0, step: 0.01 },
-  { stage: STAGE_ID, key: "sfPrintExp", label: "Print Exposure", min: 0.2, max: 3, dflt: 1, step: 0.01 },
-  { stage: STAGE_ID, key: "sfCouplerAmt", label: "Coupler Amount", min: 0, max: 2, dflt: 1, step: 0.01 },
-  { stage: STAGE_ID, key: "sfContrast", label: "Print Contrast", min: 0.5, max: 2, dflt: 1, step: 0.01 },
-  { stage: STAGE_ID, key: "sfFiltM", label: "Filtration M", min: -100, max: 100, dflt: 0, step: 1 },
-  { stage: STAGE_ID, key: "sfFiltY", label: "Filtration Y", min: -100, max: 100, dflt: 0, step: 1 },
+  EXPOSURE, PRINT_EXPOSURE, COUPLERS,
+  contrast("Contrast", "Print contrast: the paper grade. Above 1 is harder, below 1 softer"),
+  FILT_M, FILT_Y,
 ];
 const FILM_CTRLS_POS: Ctrl[] = [
-  { stage: STAGE_ID, key: "sfExposure", label: "Exposure", min: -3, max: 3, dflt: 0, step: 0.01 },
-  { stage: STAGE_ID, key: "sfCouplerAmt", label: "Coupler Amount", min: 0, max: 2, dflt: 1, step: 0.01 },
-  { stage: STAGE_ID, key: "sfContrast", label: "Contrast", min: 0.5, max: 2, dflt: 1, step: 0.01 },
+  EXPOSURE, COUPLERS,
+  contrast("Contrast", "Film contrast. Above 1 is harder, below 1 softer"),
 ];
 // B&W runs the full negative→print path, so the bundle keeps the negative uniform
 // set, but DIR couplers and colour-head filtration are meaningless for a neutral
 // silver emulsion. The panel shows just the darkroom essentials: film exposure,
-// print exposure (print lightness) and Print Contrast (the paper grade).
+// print exposure (print lightness) and the paper grade.
 const FILM_CTRLS_BW: Ctrl[] = [
-  { stage: STAGE_ID, key: "sfExposure", label: "Exposure", min: -3, max: 3, dflt: 0, step: 0.01 },
-  { stage: STAGE_ID, key: "sfPrintExp", label: "Print Exposure", min: 0.2, max: 3, dflt: 1, step: 0.01 },
-  { stage: STAGE_ID, key: "sfContrast", label: "Paper Grade", min: 0.5, max: 2, dflt: 1, step: 0.01 },
+  EXPOSURE, PRINT_EXPOSURE,
+  contrast("Grade", "Paper grade: the print's contrast. Above 1 is harder, below 1 softer"),
 ];
 const HAL_CTRLS: Ctrl[] = [
   { stage: HAL_ID, key: "sfHalAmount", label: "Amount", min: 0, max: 1, dflt: 0, step: 0.01 },
@@ -587,6 +636,13 @@ const GRAIN_CTRLS: Ctrl[] = [
   { stage: GRAIN_ID, key: "sfGrainAmount", label: "Amount", min: 0, max: 1, dflt: 0, step: 0.01 },
   { stage: GRAIN_ID, key: "sfGrainSize", label: "Size", min: 0.5, max: 5, dflt: 1.5, step: 0.1 },
 ];
+
+// Core's Slider hands a typed value on as typed, so the panel puts it on the
+// control's step, as core's own panels do.
+function onStep(value: number, step: number): number {
+  const places = Math.max(0, -Math.floor(Math.log10(step)));
+  return Number((Math.round(value / step) * step).toFixed(places));
+}
 
 function filmCtrlsFor(kind: string): Ctrl[] {
   if (kind === "slide") return FILM_CTRLS_POS;
@@ -615,7 +671,7 @@ function resetPanel(api: SafelightAPI): void {
   // Reset every slider AND turn the stock off (None is the per-image default),
   // then persist so the reset survives a library round-trip / reload.
   api.stores.useDevelopStore.getState().setDynParams({ ...ALL_DEFAULTS, [K_STOCK]: -1 });
-  void api.stores.useDevelopStore.getState().commitEdit("Spektrafilm Reset");
+  void api.stores.useDevelopStore.getState().commitEdit(`${PANEL_TITLE} reset`);
 }
 
 const ENGINE_URL = "https://github.com/andreavolpato/spektrafilm";
@@ -629,41 +685,31 @@ const REGEN_CMD = "python tools/extract_stock.py --emit\nnpm run build";
 function GettingStarted({ React, ui }: { React: ReactApi; ui: UiKit }) {
   const [copied, setCopied] = React.useState(false);
   const h = React.createElement;
-  const { Button, Row, Stack, tokens } = ui;
-  // The kit has no link button, so the links are styled inline from its tokens.
+  const { Button, Section, Stack } = ui;
+  // The desktop app hands an http(s) window.open to the system browser.
   const link = (href: string, label: string) =>
-    h("a", {
-      href, target: "_blank", rel: "noreferrer",
-      style: {
-        display: "block", padding: "4px 8px", borderRadius: 4, fontSize: 11, textDecoration: "none",
-        background: tokens.surface2, color: tokens.textPrimary,
-      },
+    h(Button, {
+      variant: "secondary", size: "sm", full: true, title: href,
+      onClick: () => void window.open(href, "_blank", "noopener,noreferrer"),
     }, label);
-  const step = (n: number, text: string) =>
-    h(Row, { gap: 6, align: "flex-start" },
-      h("span", { style: { color: tokens.textSecondary } }, `${n}.`),
-      h("span", { style: { color: tokens.textPrimary } }, text));
   return h(
     Stack,
-    { gap: 6, style: { padding: 8, fontSize: 11, color: tokens.textSecondary } },
-    h("div", { style: { fontWeight: 600, color: tokens.textPrimary } }, "Spektrafilm not set up"),
-    h("p", { style: { lineHeight: 1.4, margin: 0 } },
-      "No film-stock data is bundled. Spektrafilm's looks are generated offline from the spectral engine, then baked into the extension. To get started:"),
-    step(1, "Install the Spektrafilm engine (pip-installable, Python 3.13)."),
-    step(2, "Run the extractor to generate the film stocks."),
-    step(3, "Rebuild the extension and reload it."),
-    h(Button,
-      {
-        full: true,
-        onClick: () => {
-          void navigator.clipboard?.writeText(REGEN_CMD);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        },
-      },
-      copied ? "Copied ✓" : "Copy generate command"),
-    link(ENGINE_URL, "Spektrafilm engine (GitHub) ↗"),
-    link(GUIDE_URL, "Setup guide ↗"),
+    { gap: 8, style: { padding: 12 } },
+    h(Section, { title: "Spektrafilm not set up" },
+      h(Stack, { gap: 6 },
+        h(Button,
+          {
+            full: true,
+            title: "No film-stock data is bundled. Install the Spektrafilm engine (Python 3.13), run this command in the extension folder, then reload the extension.",
+            onClick: () => {
+              void navigator.clipboard?.writeText(REGEN_CMD);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            },
+          },
+          copied ? "Copied ✓" : "Copy generate command"),
+        link(ENGINE_URL, "Spektrafilm engine (GitHub) ↗"),
+        link(GUIDE_URL, "Setup guide ↗"))),
   );
 }
 
@@ -707,17 +753,12 @@ export function activate(api: SafelightAPI): void {
   // settings on top of the photo's.
   function SpektrafilmPanel() {
     const Slider = api.components.Slider;
-    const { Button, Field, Section, Select, Stack, tokens } = api.ui;
+    const { Button, Field, Section, Select, Stack } = api.ui;
     const useDevelopStore = api.stores.useDevelopStore;
     const paramBag = useDevelopStore((s) => s.paramBag);
     const scope = api.develop.useParamScope();
     const inMask = scope.maskId !== null;
     const values = scope.getParams();
-    // Section open/closed state (Film open; effects collapsed since they're off by
-    // default). One object so the number of hooks stays constant — no per-section
-    // useState in a loop.
-    const [open, setOpen] = React.useState<Record<string, boolean>>({ film: true, halation: false, grain: false });
-
     // The selected stock is DERIVED from the per-image paramBag (re-rendered on
     // every photo switch), not local/global state — so the picker follows the
     // active photo.
@@ -733,16 +774,16 @@ export function activate(api: SafelightAPI): void {
     const h = React.createElement;
     // Persist on gesture end (mirrors core panels): setDynParam only mutates the
     // in-memory bag, so without committing the values reset on a library round-trip.
-    const commit = () => scope.commit("Spektrafilm");
+    const commit = () => scope.commit(PANEL_TITLE);
     const valOf = (c: Ctrl): number => {
       const v = values[`${c.stage}.${c.key}`];
       return typeof v === "number" ? v : c.dflt;
     };
     const renderCtrl = (c: Ctrl) =>
       h(Slider, {
-        key: c.key, label: c.label, value: valOf(c), min: c.min, max: c.max, step: c.step,
+        key: c.key, label: c.label, title: c.tip, value: valOf(c), min: c.min, max: c.max, step: c.step,
         defaultValue: c.dflt,
-        onChange: (v: number) => scope.setParams({ [`${c.stage}.${c.key}`]: v }),
+        onChange: (v: number) => scope.setParams({ [`${c.stage}.${c.key}`]: onStep(v, c.step) }),
         onCommit: commit,
       });
     // Has any control in the section moved off its default? Drives the per-section
@@ -754,27 +795,25 @@ export function activate(api: SafelightAPI): void {
       commit();
     };
 
-    const renderSection = (sec: PanelSection) => {
-      const isOpen = open[sec.id];
-      return h(Section,
+    // Halation and Grain start folded: they're off by default.
+    const renderSection = (sec: PanelSection) =>
+      h(Section,
         {
           key: sec.id,
-          title: h("span",
-            { title: sec.hint, style: { cursor: "pointer" }, onClick: () => setOpen({ ...open, [sec.id]: !isOpen }) },
-            `${isOpen ? "▾" : "▸"} ${sec.title}`),
+          title: sec.title,
+          titleTip: sec.hint,
+          collapsible: true,
+          defaultOpen: sec.id === "film",
           right: sectionDirty(sec)
             ? h(Button, { variant: "ghost", size: "sm", onClick: () => resetSection(sec) }, "Reset")
             : null,
         },
-        isOpen ? sec.ctrls.map(renderCtrl) : null);
-    };
+        h(Stack, { gap: 2 }, ...sec.ctrls.map(renderCtrl)));
 
-    // Group the picker by film family and surface the selected stock's blurb.
     const KIND_LABEL: Record<string, string> = {
       negative: "Colour negative", cine: "Cinema", slide: "Slide / reversal", bw: "Black & white",
     };
     const kinds = FILM_STOCKS.map((s) => s.kind).filter((k, i, a) => a.indexOf(k) === i);
-    // "None" turns the whole extension off; real stocks follow, grouped by family.
     const groups: SelectGroup[] = [
       { items: [{ value: NONE_ID, label: "None (off)" }] },
       ...kinds.map((k) => ({
@@ -785,37 +824,30 @@ export function activate(api: SafelightAPI): void {
     const activeStock = FILM_STOCKS.find((s) => s.id === stock) ?? FILM_STOCKS[0];
     const isNone = stock === NONE_ID;
     const sections = sectionsFor(activeStock.kind);
-    const note = (text: string) =>
-      h("p", { style: { fontSize: 11, lineHeight: 1.35, margin: 0, color: tokens.textSecondary } }, text);
 
+    // The Masking panel's card insets its body and resets what the mask owns,
+    // so a mask's copy is the bare slider group, as core's Basic card is.
     if (inMask) {
-      return h(
-        Stack,
-        { gap: 6, style: { padding: 8 } },
-        isNone
-          ? note("This photo has no film stock yet. Choose one in the Spektrafilm panel, then shape it here.")
-          : note(`Develops the photo's ${activeStock.name} again inside the mask, these settings on top of the photo's. At their defaults the mask matches the photo.`),
-        isNone ? null : renderSection(sections[0]),
-      );
+      return isNone
+        ? h(Section, { title: "Film", titleTip: "This photo has no film stock yet. Choose one in the Spektrafilm Support panel, then shape it here." }, null)
+        : h(Stack, { gap: 2 }, ...sections[0].ctrls.map(renderCtrl));
     }
 
     return h(
       Stack,
-      { gap: 8, style: { padding: 8 } },
+      { gap: 8, style: { padding: 12 } },
       h(Field,
-        {
-          label: "Film stock",
-          hint: isNone
-            ? "Spektrafilm is off. Choose a film stock to enable it, and switch your rendering transform back from “Spektrafilm”."
-            : activeStock.description,
-        },
+        { label: "Film stock" },
         h(Select, {
           value: stock,
           groups,
           ariaLabel: "Film stock",
+          title: isNone
+            ? "Spektrafilm is off. Choose a film stock to enable it, and switch the photo’s display transform back from “Spektrafilm”."
+            : activeStock.description,
           onChange: (id: string) => {
-            useDevelopStore.getState().setDynParam(K_STOCK, stockIndexForId(id)); // per-image selection
-            commit();                                                            // persist on this photo
+            useDevelopStore.getState().setDynParam(K_STOCK, stockIndexForId(id));
+            commit();
           },
         })),
       isNone ? null : sections.map(renderSection),
@@ -824,7 +856,7 @@ export function activate(api: SafelightAPI): void {
 
   api.registerPanel({
     id: "spektrafilm-support.panel",
-    title: "Spektrafilm",
+    title: PANEL_TITLE,
     component: SpektrafilmPanel,
     defaultDock: { module: "develop", direction: "right", order: 6, width: 260 },
     modules: ["develop"],

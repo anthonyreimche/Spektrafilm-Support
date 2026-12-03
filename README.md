@@ -7,7 +7,7 @@ Volpato's physically-based *spectral* simulation of analog photography
 Not a baked LUT: it runs the actual spectral pipeline with adjustable exposure
 and print exposure.
 
-It adds a **Spektrafilm** panel to the Develop module with **26 stocks** across
+It adds a **Spektrafilm Support** panel to the Develop module with **26 stocks** across
 four families — colour negative, cinema, **slide/reversal**, and **black &
 white** — and live controls for exposure, print exposure, coupler strength,
 contrast/grade, enlarger filtration, halation and grain.
@@ -44,9 +44,12 @@ five **live in a GLSL processing stage** ([src/film-glsl.ts](src/film-glsl.ts)):
 The stage runs at the `tone-map` phase on scene-linear `lin` and writes
 scene-linear print colour.
 
-> **Select the "Spektrafilm" rendering transform** (Preferences ▸ Rendering).
-> The extension registers it — a plain encode with the RAW base curve and the
-> core highlight shoulder off — as the correct view transform: the film stock
+> **Pick the "Spektrafilm" display transform** for each photo you use it on,
+> from the display-transform menu in Develop's bottom bar. Preferences ▸
+> Rendering ▸ **Default display transform** only sets it for photos that have no
+> pick of their own. The extension registers the transform — a plain encode
+> with the RAW base curve and the core highlight shoulder off — as the correct
+> view transform: the film stock
 > *is* the tone rendering, so AgX/ACES would tone-map on top of it. Since 2.3.0
 > the film stage gets the scene's full highlight range on photos at Safelight's
 > current processing; older edits keep the shoulder. Without a stock picked the
@@ -56,30 +59,32 @@ scene-linear print colour.
 
 Per-stock, all live (no re-bake):
 
-- **Exposure / Print Exposure** — negative exposure and enlarger lamp time.
-- **Coupler Amount** — DIR inter-layer coupler strength (0 = off → flatter, less
-  saturated; >1 = stronger cross-talk).
-- **Print Contrast** — warps print log-exposure around the curve midpoint (paper
-  grade): >1 harder, <1 softer.
+- **Exposure / Print** — negative exposure and print exposure (enlarger lamp time).
+- **Couplers** — DIR inter-layer coupler strength (0 = off → flatter, less
+  saturated; >1 = stronger cross-talk). Mid-grey keeps its tone and neutrals
+  keep their colour at any amount; above 1 the effect eases off before the
+  stock's coupler model breaks down, so the last part of the range adds less.
+- **Contrast** — print contrast: warps print log-exposure around where mid-grey lands (paper
+  grade), so mid-grey keeps its tone: >1 harder, <1 softer.
 - **Filtration M / Y** — live enlarger colour-head filtration, re-balanced against
   the stock's neutral pack (C held, as on a real colour head).
 - **Halation** (Amount / Size / Threshold) — back-reflection highlight glow,
   tinted by the stock's own anti-halation balance, resolution-independent.
 - **Grain** (Amount / Size) — midtone-peaked, per-channel film grain at the
   stock's grain character, resolution-independent (monochrome for B&W stocks).
-- **In masks:** add Spektrafilm to a mask from the Masking panel's Adjust tab
+- **In masks:** add Spektrafilm Support to a mask from the Masking panel's Adjust tab
   to develop the photo's stock again inside that mask with different film
   settings, such as dodging and burning the print or local filtration. The
-  mask's settings go on top of the photo's: Exposure and Filtration add, Print
-  Exposure, Coupler Amount and Contrast multiply, so at their defaults the mask
+  mask's settings go on top of the photo's: Exposure and Filtration add, Print,
+  Couplers and Contrast multiply, so at their defaults the mask
   matches the photo. The mask uses the photo's stock and has no stock picker,
   Halation or Grain, which stay the photo's. It needs the current processing:
   on a photo edited in an earlier Safelight, use Update processing first.
 
 Halation and grain default to 0 (off) until dialled in. The control set follows
-the stock: **slides** drop Print Exposure / filtration (no enlarger) and expose a
+the stock: **slides** drop Print / filtration (no enlarger) and expose a
 film-curve **Contrast**; **black & white** shows the darkroom essentials —
-Exposure, Print Exposure and **Paper Grade** (couplers and colour-head filtration
+Exposure, Print and **Grade** (the paper grade) (couplers and colour-head filtration
 are meaningless for a neutral silver emulsion).
 
 ## Bundled film stocks
@@ -183,9 +188,15 @@ install/reload.
   Both run inline in the effects phase. Photos on process version 1 keep the
   look they were edited with: the halo's level is Size at any render size, and
   both effects hold the image to [0, 1]. Needs SafeLight 3.2.0 or later.
+- **Couplers** above 1 eases towards each stock's own ceiling, four fifths of
+  the amount where its inter-layer shift folds back on itself (about 1.6 to 2.2
+  across the stocks). Nearer the fold the engine's coupler model turns every
+  neutral yellow or orange and goes blotchy past it, so the slider's top end
+  reaches about 1.25 to 1.65 and saturates more gently. Neutrals hold their
+  colour to within a third of a stop up to 2.
 - **Black & white** stocks are datasheet-*shaped* parametric models, not measured
-  spectral data, and use a single normal-grade paper: grade/contrast is the Paper
-  Grade control, not true variable-contrast (two-emulsion) filtration.
+  spectral data, and use a single normal-grade paper: grade/contrast is the
+  **Grade** control, not true variable-contrast (two-emulsion) filtration.
 
 ## Installation
 
@@ -203,7 +214,8 @@ npm run test:gpu   # grain, effects at rest and the film in a mask, on a real We
 ```
 
 Requires the host's **rgba16f stage-texture API** (`api.setStageTexture` with
-float textures) and, for masks, its per-mask stage copies (Safelight 3.1.0) —
+float textures), for masks its per-mask stage copies (Safelight 3.1.0), and
+the kit's collapsible Section for the panel's folding headers (Safelight 3.2.9) —
 hence `minAppVersion`.
 
 ## Licensing

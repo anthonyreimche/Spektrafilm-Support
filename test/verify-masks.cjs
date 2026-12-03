@@ -60,7 +60,7 @@ const NEGATIVE = FILM_STOCKS.findIndex((s) => s.kind === "negative");
   check("leaves out the stock picker: a mask develops the photo's stock", findAll(tree, (e) => e.type === ui.Select).length === 0);
   check(
     "shows the film controls only, without Halation and Grain",
-    same(sliders(tree).map((s) => s.label), ["Exposure", "Print Exposure", "Coupler Amount", "Print Contrast", "Filtration M", "Filtration Y"]) &&
+    same(sliders(tree).map((s) => s.label), ["Exposure", "Print", "Couplers", "Contrast", "Filtration M", "Filtration Y"]) &&
       !/Halation|Grain/.test(textOf(tree)),
     sliders(tree).map((s) => s.label).join(", "),
   );
@@ -72,20 +72,19 @@ const NEGATIVE = FILM_STOCKS.findIndex((s) => s.kind === "negative");
   exposure.onCommit();
   check("a film slider writes the mask", same(r.mask.getState().bag, { [`${FILM}.sfExposure`]: 1 }));
   check("a film slider leaves the photo's bag alone", same(r.develop.getState().paramBag, { [STOCK]: NEGATIVE }));
-  check("a film slider commits once, to the mask", same(r.commits, ["mask: Spektrafilm"]), r.commits.join(", "));
+  check("a film slider commits once, to the mask", same(r.commits, ["mask: Spektrafilm Support"]), r.commits.join(", "));
 }
 {
-  const r = rig({ [STOCK]: NEGATIVE }, { [`${FILM}.sfPrintExp`]: 1.4 });
-  const reset = findAll(r.render(), (e) => e.type === ui.Button && textOf(e).trim() === "Reset")[0];
-  if (reset) reset.props.onClick({ stopPropagation: () => undefined });
-  check("the film section's reset clears the mask's settings back to the photo's", !!reset && r.mask.getState().bag[`${FILM}.sfPrintExp`] === 1 && same(r.develop.getState().paramBag, { [STOCK]: NEGATIVE }));
-  check("the reset commits once, to the mask", same(r.commits, ["mask: Spektrafilm"]), r.commits.join(", "));
+  // The mask card's own Reset restores the keys the panel owns.
+  const tree = rig({ [STOCK]: NEGATIVE }, { [`${FILM}.sfPrintExp`]: 1.4 }).render();
+  check("a mask's copy has no Reset of its own: the mask card's resets what it owns", findAll(tree, (e) => e.type === ui.Button).length === 0);
 }
 {
   const r = rig({}, {});
   const tree = r.render();
   check("with no stock on the photo a mask has no controls", sliders(tree).length === 0 && findAll(tree, (e) => e.type === ui.Select).length === 0);
-  check("and says the photo has no film stock yet", /no film stock/i.test(textOf(tree)), textOf(tree).trim());
+  const header = findAll(tree, (e) => e.type === ui.Section)[0];
+  check("and says the photo has no film stock yet", /no film stock/i.test(header?.props.titleTip ?? ""), header?.props.titleTip);
 }
 
 // ── The same panel in the dock ───────────────────────────────────────────────
@@ -97,7 +96,7 @@ const NEGATIVE = FILM_STOCKS.findIndex((s) => s.kind === "negative");
   exposure.onChange(0.7);
   exposure.onCommit();
   check("in the dock a film slider writes the photo's bag", r.develop.getState().paramBag[`${FILM}.sfExposure`] === 0.7);
-  check("in the dock it commits under the panel's name", same(r.commits, ["Spektrafilm"]), r.commits.join(", "));
+  check("in the dock it commits under the panel's name", same(r.commits, ["Spektrafilm Support"]), r.commits.join(", "));
 }
 
 I.deactivate();

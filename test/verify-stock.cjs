@@ -7,7 +7,7 @@
 // is built from api.ui with no Tailwind classes of its own.
 const fs = require("fs");
 const path = require("path");
-const { I, FILM, ui, rig, findAll, textOf } = require(path.join(__dirname, "rig.cjs"));
+const { I, FILM, Slider, ui, rig, findAll, textOf } = require(path.join(__dirname, "rig.cjs"));
 const { FILM_STOCKS } = require(path.join(__dirname, ".build", "stocks_data.generated.js"));
 const { atVersion } = require(path.join(__dirname, "process-version.cjs"));
 
@@ -93,7 +93,8 @@ function holdsEvery(atlas, table) {
   const picker = findAll(r.render(), (e) => e.type === ui.Select)[0];
   picker?.props.onChange(FILM_STOCKS[SLIDE].id);
   check("the picker writes the stock into the photo's bag", r.develop.getState().paramBag[STOCK] === SLIDE, String(r.develop.getState().paramBag[STOCK]));
-  check("and commits it to the photo", same(r.commits, ["Spektrafilm"]), r.commits.join(", "));
+  check("and commits it to the photo", same(r.commits, ["Spektrafilm Support"]), r.commits.join(", "));
+  check("the panel goes by the name its header and the View menu show", r.panel.title === "Spektrafilm Support", r.panel.title);
   const none = findAll(r.render(), (e) => e.type === ui.Select)[0];
   none?.props.onChange("none");
   check("None writes the stock off", r.develop.getState().paramBag[STOCK] === -1);
@@ -112,6 +113,48 @@ function holdsEvery(atlas, table) {
   const r = rig({ [STOCK]: SLIDE });
   r.panel.onReset();
   check("the panel's reset turns the stock off", r.develop.getState().paramBag[STOCK] === -1);
+  check("and its history step takes the panel's name", same(r.commits, ["Spektrafilm Support reset"]), r.commits.join(", "));
+}
+
+// ── Stage names ──────────────────────────────────────────────────────────────
+// The Save preset dialog lists stages by name beside core's own Grain and
+// Halation, so each carries the panel's name.
+{
+  const r = rig({ [STOCK]: SLIDE });
+  const names = [...r.stages.values()].map((s) => s.name);
+  check(
+    "every stage is named for the panel, as the Save preset list shows it",
+    names.length === 3 && names.every((n) => n.startsWith("Spektrafilm Support ")),
+    names.join(" | "),
+  );
+  check("and no two stages share a name", new Set(names).size === names.length);
+}
+
+// ── Typed values ─────────────────────────────────────────────────────────────
+// Core's Slider hands a typed value on as typed; the panel keeps it on the
+// slider's step, as core's own panels do.
+{
+  const r = rig({ [STOCK]: SLIDE });
+  const exposure = findAll(r.render(), (e) => e.type === Slider && e.props.label === "Exposure")[0];
+  exposure?.props.onChange(0.123);
+  const stored = r.develop.getState().paramBag[`${FILM}.sfExposure`];
+  check("a typed Exposure of 0.123 is kept on its 0.01 step", stored === 0.12, String(stored));
+  exposure?.props.onChange(-1.0061);
+  const neg = r.develop.getState().paramBag[`${FILM}.sfExposure`];
+  check("and a negative one lands on a step with no float noise", neg === -1.01, String(neg));
+  const size = findAll(r.render(), (e) => e.type === Slider && e.props.label === "Size")[0];
+  size?.props.onChange(1.234);
+  const halSize = r.develop.getState().paramBag[`${HAL}.sfHalSize`];
+  check("Size, on a 0.1 step, rounds to 1.2", halSize === 1.2, String(halSize));
+}
+
+// ── At rest ──────────────────────────────────────────────────────────────────
+// Halation and Grain do nothing at an Amount of 0, so the host can leave them
+// out of the program until they're moved.
+{
+  check("Halation rests at an Amount of 0", same(I.buildHalationStage().dormantWhen, { sfHalAmount: 0 }), JSON.stringify(I.buildHalationStage().dormantWhen));
+  check("Grain rests at an Amount of 0", same(I.buildGrainStage().dormantWhen, { sfGrainAmount: 0 }), JSON.stringify(I.buildGrainStage().dormantWhen));
+  check("the film stage, which hands its stock on, never rests", I.buildStage().dormantWhen === undefined);
 }
 
 // ── Full range ───────────────────────────────────────────────────────────────
@@ -185,6 +228,111 @@ function holdsEvery(atlas, table) {
     check("nor the getting-started view", /not set up/.test(textOf(tree)) && classed(tree).length === 0, classed(tree).join(" | "));
   } finally {
     FILM_STOCKS.push(...bundled);
+  }
+}
+// ── Panel chrome ─────────────────────────────────────────────────────────────
+// The kit carries the type: no inline font sizes or weights, no hand-made
+// paragraphs or links. Help is a tooltip, never a line in the panel.
+{
+  const styled = (tree) =>
+    findAll(tree, (e) => {
+      const st = e.props.style ?? {};
+      return st.fontSize !== undefined || st.fontWeight !== undefined || st.lineHeight !== undefined;
+    }).map((e) => JSON.stringify(e.props.style));
+  const raw = (tree) => findAll(tree, (e) => e.type === "p" || e.type === "a" || e.type === "div").map((e) => e.type);
+  const views = {
+    dock: rig({ [STOCK]: SLIDE }).render(),
+    off: rig({}).render(),
+    mask: rig({ [STOCK]: SLIDE }, {}).render(),
+    "mask with no stock": rig({}, {}).render(),
+  };
+  for (const [name, tree] of Object.entries(views)) {
+    check(`the ${name} view sets no type inline`, styled(tree).length === 0, styled(tree).join(" | "));
+    check(`the ${name} view hand-rolls no paragraphs, links or boxes`, raw(tree).length === 0, raw(tree).join(", "));
+  }
+
+  const dock = views.dock;
+  const field = findAll(dock, (e) => e.type === ui.Field)[0];
+  const picker = findAll(dock, (e) => e.type === ui.Select)[0];
+  check("the stock picker has no caption under it", !!field && field.props.hint === undefined && field.props.label === "Film stock");
+  check("the picker's tooltip is the stock's description", picker?.props.title === FILM_STOCKS[SLIDE].description, picker?.props.title);
+  const offPicker = findAll(views.off, (e) => e.type === ui.Select)[0];
+  check("with no stock the picker's tooltip says how to turn it on", /Spektrafilm is off/.test(offPicker?.props.title ?? ""), offPicker?.props.title);
+
+  const groups = findAll(dock, (e) => e.type === ui.Stack && e.props.gap === 2);
+  const grouped = groups.flatMap((g) => g.children.filter((c) => c && c.type === Slider));
+  const all = findAll(dock, (e) => e.type === Slider);
+  check("the sliders sit in Stack gap 2, as core's panels do", all.length > 0 && grouped.length === all.length, `${grouped.length} of ${all.length}`);
+  const maskAll = findAll(views.mask, (e) => e.type === Slider);
+  const maskGrouped = findAll(views.mask, (e) => e.type === ui.Stack && e.props.gap === 2).flatMap((g) => g.children.filter((c) => c && c.type === Slider));
+  check("so do the mask's", maskAll.length > 0 && maskGrouped.length === maskAll.length);
+
+  const noneSection = findAll(views["mask with no stock"], (e) => e.type === ui.Section)[0];
+  check(
+    "in a mask with no stock the header's tooltip says to pick one",
+    noneSection?.props.title === "Film" && /no film stock yet/.test(noneSection?.props.titleTip ?? ""),
+    noneSection?.props.titleTip,
+  );
+
+  const sections = findAll(dock, (e) => e.type === ui.Section);
+  check(
+    "the sections fold through the kit Section, titled in plain text",
+    same(sections.map((s) => [s.props.title, s.props.collapsible]), [["Film", true], ["Halation", true], ["Grain", true]]),
+    JSON.stringify(sections.map((s) => [s.props.title, s.props.collapsible])),
+  );
+  check(
+    "Film starts open and the effects start folded, since they're off by default",
+    same(sections.map((s) => s.props.defaultOpen), [true, false, false]),
+    JSON.stringify(sections.map((s) => s.props.defaultOpen)),
+  );
+  check(
+    "each section's explanation is its header tooltip",
+    sections.every((s) => typeof s.props.titleTip === "string" && s.props.titleTip.length > 0),
+  );
+  check("no header hand-rolls a fold marker", !/[▸▾]/.test(textOf(dock)) && findAll(dock, (e) => e.type === "span").length === 0);
+  check(
+    "every section holds its sliders whether open or not; the Section unmounts them",
+    sections.every((s) => findAll(s.children, (e) => e.type === Slider).length > 0),
+  );
+  const dirty = rig({ [STOCK]: SLIDE, "spektrafilm-support.grain.sfGrainAmount": 0.4 }).render();
+  const grain = findAll(dirty, (e) => e.type === ui.Section).find((s) => s.props.title === "Grain");
+  check("a moved section keeps its Reset in the header's right slot", !!grain && /Reset/.test(textOf(grain.props.right)));
+}
+{
+  const bundled = FILM_STOCKS.splice(0);
+  const opened = [];
+  const hadWindow = "window" in globalThis;
+  const prevWindow = globalThis.window;
+  globalThis.window = { open: (...args) => void opened.push(args) };
+  try {
+    const view = rig({}).render();
+    const tree = typeof view?.type === "function" ? view.type(view.props) : view;
+    const styled = findAll(tree, (e) => {
+      const st = e.props.style ?? {};
+      return st.fontSize !== undefined || st.fontWeight !== undefined || st.lineHeight !== undefined || st.color !== undefined;
+    });
+    check("the getting-started view sets no type or colour inline", styled.length === 0, styled.map((e) => JSON.stringify(e.props.style)).join(" | "));
+    const raw = findAll(tree, (e) => typeof e.type === "string");
+    check("and hand-rolls no elements", raw.length === 0, raw.map((e) => e.type).join(", "));
+    const section = findAll(tree, (e) => e.type === ui.Section)[0];
+    check("its heading is a kit Section", section?.props.title === "Spektrafilm not set up", section?.props.title);
+    const buttons = findAll(tree, (e) => e.type === ui.Button);
+    const copy = buttons.find((b) => /Copy generate command/.test(textOf(b)));
+    check("the copy button's tooltip carries the setup steps", (copy?.props.title ?? "").includes("Python 3.13") && /reload/.test(copy?.props.title ?? ""), copy?.props.title);
+    const engine = buttons.find((b) => /engine/.test(textOf(b.children)));
+    const guide = buttons.find((b) => /Setup guide/.test(textOf(b.children)));
+    check("the links are kit Buttons, their address in the tooltip", /^https:\/\//.test(engine?.props.title ?? "") && /^https:\/\//.test(guide?.props.title ?? ""));
+    engine?.props.onClick?.();
+    guide?.props.onClick?.();
+    check(
+      "which open the engine and the guide in the browser",
+      opened.length === 2 && opened.every(([, target]) => target === "_blank") && opened[0][0].endsWith("andreavolpato/spektrafilm") && /#adding-your-own-stocks$/.test(opened[1][0]),
+      JSON.stringify(opened),
+    );
+  } finally {
+    FILM_STOCKS.push(...bundled);
+    if (hadWindow) globalThis.window = prevWindow;
+    else delete globalThis.window;
   }
 }
 {

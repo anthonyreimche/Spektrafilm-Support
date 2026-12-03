@@ -11,7 +11,8 @@
 //
 // Texture packing per stock (to fit the 4-stage-texture budget):
 //   filmTc   : 64×64  rgb   — Hanatos chromaticity LUT (film raw layers)
-//   filmCurves: 256×3 rgb   — row0 norm_dc, row1 dc0(before-couplers), row2 morphed print curves
+//   filmCurves: 256×3 rgb   — row0 norm_dc, row1 dc0(before-couplers, at the default
+//                             coupler amount), row2 morphed print curves
 //   filmSpec : 81×4   rgba  — row0 (chD_film.rgb, baseD_film)
 //                             row1 (printKernel.rgb=filt×paperSens, dichroicM)
 //                             row2 (chD_print.rgb, baseD_print)
@@ -38,6 +39,8 @@ export const N_WL = 81;
 
 export const FILM_HELPERS = `
 const float SF_LN10 = 2.302585093;
+// Scene-linear mid-grey, which Contrast pivots on.
+const float SF_GREY = 0.18;
 
 float sf_pow10neg(float x) { return exp(-x * SF_LN10); }   // 10^(-x)
 
@@ -64,6 +67,69 @@ vec3 sf_apply(vec3 rgb, vec3 c0, vec3 c1, vec3 c2) {
   return vec3(dot(rgb, c0), dot(rgb, c1), dot(rgb, c2));
 }
 
+// Stage 2's coupler step: the developed log exposure once the DIR couplers have
+// inhibited it. Reversal (slide) film releases the inhibitor from the SILVER
+// image (densMax − developed dye), negative film from the dye density itself.
+// The before-couplers curve (dc0) already bakes the positive inversion; only
+// this live donor term differs between the two paths.
+vec3 sf_couple(sampler2D curves, float row, float rows, vec2 le, vec3 logf, float amount,
+               bool positive, vec3 densMax, vec3 c0, vec3 c1, vec3 c2) {
+  vec3 dens = sf_curve(curves, row, rows, le, logf);                      // norm_dc
+  vec3 silver = positive ? (densMax - dens) : dens;
+  return logf - amount * sf_apply(silver, c0, c1, c2);
+}
+
+// The neutral coupler shift x - amount * donor(x) . column at log exposure x,
+// per channel: the coupled exposure a neutral exposed at x develops from.
+vec3 sf_neutral_shift(sampler2D curves, float v, vec2 le, vec3 x, float amount,
+                      bool positive, vec3 densMax, vec3 c0, vec3 c1, vec3 c2) {
+  vec3 t = clamp((x - le.x) / (le.y - le.x), 0.0, 1.0);
+  vec3 dR = texture(curves, vec2(t.r, v)).rgb;
+  vec3 dG = texture(curves, vec2(t.g, v)).rgb;
+  vec3 dB = texture(curves, vec2(t.b, v)).rgb;
+  if (positive) { dR = densMax - dR; dG = densMax - dG; dB = densMax - dB; }
+  return x - amount * vec3(dot(dR, c0), dot(dG, c1), dot(dB, c2));
+}
+
+// The developed dye density for the coupled log exposure log0 of a pixel
+// exposed at logf. The baked dc0 row holds it at the engine's default coupler
+// amount (1). Any other amount needs that amount's own before-couplers curve,
+// which the engine rebuilds for it: the density curve read where the neutral
+// shift reaches log0. Reading the default's curve instead moved every tone
+// with the amount, so Couplers worked as a brightness control. The amount stays
+// below the stock's fold (sf_coupler_ease), so the shift keeps rising and Newton
+// from the pixel's own exposure, which is the root for a neutral, finds the one
+// root; the slope floor keeps its steps short where the shift is flat. Past
+// either end of the curve it holds the end density.
+vec3 sf_develop(sampler2D curves, float row, float rows, vec2 le, vec3 logf, vec3 log0, float amount,
+                bool positive, vec3 densMax, vec3 c0, vec3 c1, vec3 c2) {
+  if (amount == 1.0) return sf_curve(curves, row + 1.0, rows, le, log0);
+  float v = (row + 0.5) / rows;
+  float h = (le.y - le.x) / 255.0;
+  vec3 x = clamp(logf, le.x, le.y);
+  for (int i = 0; i < 6; i++) {
+    vec3 g = sf_neutral_shift(curves, v, le, x, amount, positive, densMax, c0, c1, c2);
+    vec3 gh = sf_neutral_shift(curves, v, le, x + h, amount, positive, densMax, c0, c1, c2);
+    vec3 slope = max((gh - g) / h, 0.25);
+    x = clamp(x - clamp((g - log0) / slope, -0.5, 0.5), le.x, le.y);
+  }
+  return sf_curve(curves, row, rows, le, x);
+}
+
+// The coupler amount the develop step uses. Approaching the fold (amount =
+// 1 / donorSlope) the inverse in sf_develop grows without bound, so the small
+// differences in how a neutral exposes the three layers become a colour cast on
+// every neutral, and past it the shift has several roots and the frame goes
+// blotchy. Above the default the amount eases towards SF_COUPLER_MARGIN of the
+// fold and never reaches it; at or below the default it is unchanged.
+const float SF_COUPLER_MARGIN = 0.8;
+float sf_coupler_ease(float amount, float donorSlope) {
+  if (amount <= 1.0) return amount;
+  float span = SF_COUPLER_MARGIN / max(donorSlope, 1e-4) - 1.0;
+  if (span <= 0.0) return 1.0;
+  return 1.0 + span * tanh((amount - 1.0) / span);
+}
+
 // ACES Reference Gamut Compression v1.3 (hue-preserving, keeps RGB in cube).
 // Stand-in for the engine's cam16ucs; faithful spectral stages feed it.
 vec3 sf_reinhard_knee(vec3 d, float t, float l, float p) {
@@ -78,6 +144,24 @@ vec3 sf_gamut_compress(vec3 rgb) {
   vec3 d = (vec3(ach) - rgb) / ach;
   vec3 dc = sf_reinhard_knee(d, 0.0, 1.0, 6.0);
   return vec3(ach) * (1.0 - dc);
+}
+`;
+
+/** Helpers that need the stock count and chromaticity table size, so they
+ *  follow those constants. */
+export const FILM_STAGE_HELPERS = `
+// Stage 1: the film's log10 raw exposure for scene-linear rgb already scaled
+// by the exposure. tcLut is row-major tc_lut[i=tc.x][j=tc.y]; texture() maps
+// .x→column/.y→row, so tc.y picks the column and tc.x the row (not the
+// transpose). The row stays inside stock k's own tile, clamped to its edge
+// texels as a texture of its own would clamp.
+vec3 sf_expose(sampler2D tcLut, int k, vec3 rgb, vec3 m0, vec3 m1, vec3 m2) {
+  vec3 xyz = sf_apply(max(rgb, 0.0), m0, m1, m2);
+  float b = max(xyz.x + xyz.y + xyz.z, 1e-10);
+  vec2 tc = sf_tri2quad(xyz.xy / b);
+  float row = float(k) * SF_TC_SIZE + clamp(tc.x * SF_TC_SIZE, 0.5, SF_TC_SIZE - 0.5);
+  vec3 raw = texture(tcLut, vec2(tc.y, row / (SF_TC_SIZE * float(SF_STOCKS)))).rgb * b;
+  return log2(max(raw, 0.0) + 1e-10) * 0.301029996;   // log10
 }
 `;
 
@@ -115,41 +199,40 @@ ${select}
     vec2 sfBaseFilt = sfCopy ? isv_spektrafilmFilt : vec2(0.0);
     float sfEv = sfBase.x + sfExposure;
     float sfPrintGain = sfBase.y * sfPrintExp;
-    float sfCoupler = sfBase.z * sfCouplerAmt;
+    float sfCoupler = sf_coupler_ease(sfBase.z * sfCouplerAmt, sfCouplerSlope);
     float sfGrade = sfBase.w * sfContrast;
     float sfCcM = sfBaseFilt.x + sfFiltM;
     float sfCcY = sfBaseFilt.y + sfFiltY;
 
+    // Contrast warps log exposure about the scene's mid-grey, developed with
+    // these same settings beside the pixel, so grey keeps its tone at any
+    // contrast and only the tones either side spread or close up. The curves'
+    // log-exposure range has nothing to do with where grey lands, so pivoting
+    // on its midpoint moved every tone. At 1 the grey goes undeveloped.
+    bool sfGraded = sfGrade != 1.0;
+
     // ── Stage 1: expose ──
-    vec3 sfXyz = sf_apply(max(sfScene, 0.0) * exp2(sfEv), sfRgb2xyz0, sfRgb2xyz1, sfRgb2xyz2);
-    float sfB = max(sfXyz.x + sfXyz.y + sfXyz.z, 1e-10);
-    vec2 sfTc = sf_tri2quad(sfXyz.xy / sfB);
-    // filmTc is row-major tc_lut[i=tc.x][j=tc.y]; texture() maps .x→column/.y→row,
-    // so tc.y picks the column and tc.x the row (not the transpose). The row stays
-    // inside the stock's own tile, clamped to its edge texels as a texture of its
-    // own would clamp.
-    float sfTcRow = float(sfK) * SF_TC_SIZE + clamp(sfTc.x * SF_TC_SIZE, 0.5, SF_TC_SIZE - 0.5);
-    vec3 sfRaw = texture(filmTc, vec2(sfTc.y, sfTcRow / (SF_TC_SIZE * float(SF_STOCKS)))).rgb * sfB;
-    vec3 sfLogf = log2(max(sfRaw, 0.0) + 1e-10) * 0.301029996;   // log10
+    vec3 sfLogf = sf_expose(filmTc, sfK, sfScene * exp2(sfEv), sfRgb2xyz0, sfRgb2xyz1, sfRgb2xyz2);
 
     // ── Stage 2: develop (curves + DIR couplers) ──
     // The coupler amount scales the DIR-coupler cross-talk (1.0 = engine default,
     // 0 = couplers off → flatter, less saturated; >1 = stronger inter-layer effect).
-    vec3 sfDens = sf_curve(filmCurves, sfCurveRow, sfCurveRows, sfLeFilm, sfLogf);       // norm_dc
-    // Reversal (slide) film releases the coupler inhibitor from the SILVER image
-    // (sfDensMax − developed dye), negative film from the dye density itself. The
-    // before-couplers curve (dc0) already bakes the positive inversion; only this
-    // live donor term differs between the two paths.
-    vec3 sfSilver = sfPositive ? (sfDensMax - sfDens) : sfDens;
-    vec3 sfLog0 = sfLogf - sfCoupler * sf_apply(sfSilver, sfCoup0, sfCoup1, sfCoup2);
-    if (sfPositive) {
-      // Slides have no print to grade, so Print Contrast becomes a film-curve
-      // contrast: warp developed log-exposure around the film midpoint (1.0 = the
-      // engine's straight reversal curve; >1 harder, <1 softer).
-      float sfFilmMid = 0.5 * (sfLeFilm.x + sfLeFilm.y);
-      sfLog0 = sfFilmMid + (sfLog0 - sfFilmMid) * sfGrade;
+    // A neutral develops to the same density at any amount (see sf_develop).
+    vec3 sfLog0 = sf_couple(filmCurves, sfCurveRow, sfCurveRows, sfLeFilm, sfLogf, sfCoupler,
+                            sfPositive, sfDensMax, sfCoup0, sfCoup1, sfCoup2);
+    vec3 sfGreyLogf = vec3(0.0);
+    vec3 sfGreyLog0 = vec3(0.0);
+    if (sfGraded) {
+      sfGreyLogf = sf_expose(filmTc, sfK, vec3(SF_GREY * exp2(sfEv)), sfRgb2xyz0, sfRgb2xyz1, sfRgb2xyz2);
+      sfGreyLog0 = sf_couple(filmCurves, sfCurveRow, sfCurveRows, sfLeFilm, sfGreyLogf, sfCoupler,
+                             sfPositive, sfDensMax, sfCoup0, sfCoup1, sfCoup2);
     }
-    vec3 sfCmyF = sf_curve(filmCurves, sfCurveRow + 1.0, sfCurveRows, sfLeFilm, sfLog0); // dc0
+    // Slides have no print to grade, so Contrast becomes a film-curve contrast:
+    // it warps the developed log exposure (1.0 = the engine's straight reversal
+    // curve; >1 harder, <1 softer).
+    if (sfPositive && sfGraded) sfLog0 = sfGreyLog0 + (sfLog0 - sfGreyLog0) * sfGrade;
+    vec3 sfCmyF = sf_develop(filmCurves, sfCurveRow, sfCurveRows, sfLeFilm, sfLogf, sfLog0, sfCoupler,
+                             sfPositive, sfDensMax, sfCoup0, sfCoup1, sfCoup2);
 
     // Reversal (slide): no enlarger or print paper — the developed slide is scanned
     // directly (engine scan_film), so the scanned densities ARE the film's. Negative
@@ -173,7 +256,13 @@ ${select}
       float sfTmN = sf_pow10neg(sfNeutralMY.x * 0.01);
       float sfTyL = sf_pow10neg((sfNeutralMY.y + sfCcY) * 0.01);
       float sfTyN = sf_pow10neg(sfNeutralMY.y * 0.01);
+      // Grey is printed in the same loop: it shares every texel the pixel reads.
+      vec3 sfGreyCmy = sfGraded
+        ? sf_develop(filmCurves, sfCurveRow, sfCurveRows, sfLeFilm, sfGreyLogf, sfGreyLog0, sfCoupler,
+                     sfPositive, sfDensMax, sfCoup0, sfCoup1, sfCoup2)
+        : vec3(0.0);
       vec3 sfRawP = vec3(0.0);
+      vec3 sfGreyRawP = vec3(0.0);
       for (int i = 0; i < ${N_WL}; i++) {
         vec4 fs = texelFetch(filmSpec, ivec2(i, sfSpecRow), 0);            // row0 chD_film+baseD
         float dspec = dot(sfCmyF, fs.rgb) + fs.a;
@@ -183,19 +272,24 @@ ${select}
           float ratioM = (1.0 - (1.0 - pk.a) * (1.0 - sfTmL)) / (1.0 - (1.0 - pk.a) * (1.0 - sfTmN));
           float ratioY = (1.0 - (1.0 - dichY) * (1.0 - sfTyL)) / (1.0 - (1.0 - dichY) * (1.0 - sfTyN));
           sfRawP += sf_pow10neg(dspec) * pk.rgb * (ratioM * ratioY);
+          if (sfGraded) sfGreyRawP += sf_pow10neg(dot(sfGreyCmy, fs.rgb) + fs.a) * pk.rgb * (ratioM * ratioY);
         } else {
           sfRawP += sf_pow10neg(dspec) * pk.rgb;
+          if (sfGraded) sfGreyRawP += sf_pow10neg(dot(sfGreyCmy, fs.rgb) + fs.a) * pk.rgb;
         }
       }
       sfRawP *= sfFactor * sfPrintGain;
       vec3 sfLogP = log2(max(sfRawP, 0.0) + 1e-10) * 0.301029996;
 
       // ── Stage 4: print-develop ──
-      // The contrast warps print log-exposure around the curve midpoint (1.0 = engine
-      // default; >1 = harder paper grade, <1 = softer). Pivoting on the mid keeps
-      // mid-grey put while steepening/flattening the toe and shoulder.
-      float sfPrintMid = 0.5 * (sfLePrint.x + sfLePrint.y);
-      sfLogP = sfPrintMid + (sfLogP - sfPrintMid) * sfGrade;
+      // The contrast warps print log-exposure about grey's (1.0 = engine default;
+      // >1 = harder paper grade, <1 = softer), steepening or flattening the toe
+      // and shoulder.
+      if (sfGraded) {
+        sfGreyRawP *= sfFactor * sfPrintGain;
+        vec3 sfGreyLogP = log2(max(sfGreyRawP, 0.0) + 1e-10) * 0.301029996;
+        sfLogP = sfGreyLogP + (sfLogP - sfGreyLogP) * sfGrade;
+      }
       sfCmyP = sf_curve(filmCurves, sfCurveRow + 2.0, sfCurveRows, sfLePrint, sfLogP); // morphed print
     }
 
