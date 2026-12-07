@@ -28,7 +28,10 @@ interface UniformDeclaration {
   default: number;
   range?: { min: number; max: number; step?: number };
   label?: string;
+  display?: { options: { value: number; label: string }[] };
 }
+
+interface CommitOptions { detail?: string; }
 
 interface TextureRequirement {
   key: string;
@@ -104,7 +107,7 @@ interface ParamScope {
   getParam(key: string): unknown;
   getParams(): Readonly<Record<string, unknown>>;
   setParams(patch: Record<string, unknown>): void;
-  commit(label: string): void;
+  commit(label: string, options?: CommitOptions): void;
 }
 
 // React as the host hands it over (api.react). The bundle never imports React,
@@ -149,7 +152,7 @@ interface DevelopState {
   paramBag: Record<string, unknown>;
   setDynParam(key: string, value: unknown): void;
   setDynParams(patch: Record<string, unknown>): void;
-  commitEdit(label: string): Promise<void> | void;
+  commitEdit(label: string, options?: CommitOptions): Promise<void> | void;
 }
 interface DevelopStore {
   <T>(selector: (state: DevelopState) => T): T;
@@ -202,6 +205,8 @@ const PANEL_TITLE = "Spektrafilm Support";
 // Sentinel stock id meaning "off" (index -1 in the bag): the film stage passes
 // lin through and the effects go inert. See the panel's picker.
 const NONE_ID = "none";
+const NONE_LABEL = "None (off)";
+const NONE_OPTION = { value: -1, label: NONE_LABEL };
 
 // The photo's stock, as an index into FILM_STOCKS (-1 = none). It is a uniform
 // so every renderer binds it from the photo's own bag. Photos edited before
@@ -325,7 +330,7 @@ export function buildAtlases(stocks: readonly FilmStockData[]): StockAtlases {
 // FILM_CTRLS_POS).
 export function buildStage(stocks: readonly FilmStockData[] = FILM_STOCKS): ProcessingStageContribution {
   const uniforms: UniformDeclaration[] = [
-    { key: "sfStock", glslType: "int", default: -1, label: "Film stock" },
+    { key: "sfStock", glslType: "int", default: -1, label: "Film stock", display: { options: [NONE_OPTION, ...stocks.map((s, value) => ({ value, label: s.name }))] } },
     { key: "sfExposure", glslType: "float", default: 0, range: { min: -3, max: 3, step: 0.01 }, label: "Exposure" },
     { key: "sfPrintExp", glslType: "float", default: 1, range: { min: 0.2, max: 3, step: 0.01 }, label: "Print Exposure" },
     { key: "sfCouplerAmt", glslType: "float", default: 1, range: { min: 0, max: 2, step: 0.01 }, label: "Coupler Amount" },
@@ -671,7 +676,7 @@ function resetPanel(api: SafelightAPI): void {
   // Reset every slider AND turn the stock off (None is the per-image default),
   // then persist so the reset survives a library round-trip / reload.
   api.stores.useDevelopStore.getState().setDynParams({ ...ALL_DEFAULTS, [K_STOCK]: -1 });
-  void api.stores.useDevelopStore.getState().commitEdit(`${PANEL_TITLE} reset`);
+  void api.stores.useDevelopStore.getState().commitEdit(`${PANEL_TITLE} reset`, { detail: `All settings reset · Film stock ${NONE_LABEL}` });
 }
 
 const ENGINE_URL = "https://github.com/andreavolpato/spektrafilm";
@@ -792,7 +797,7 @@ export function activate(api: SafelightAPI): void {
       sec.ctrls.some((c) => valOf(c) !== c.dflt);
     const resetSection = (sec: PanelSection) => {
       scope.setParams(Object.fromEntries(sec.ctrls.map((c) => [`${c.stage}.${c.key}`, c.dflt])));
-      commit();
+      scope.commit(PANEL_TITLE, { detail: `${sec.title} reset` });
     };
 
     // Halation and Grain start folded: they're off by default.
@@ -815,7 +820,7 @@ export function activate(api: SafelightAPI): void {
     };
     const kinds = FILM_STOCKS.map((s) => s.kind).filter((k, i, a) => a.indexOf(k) === i);
     const groups: SelectGroup[] = [
-      { items: [{ value: NONE_ID, label: "None (off)" }] },
+      { items: [{ value: NONE_ID, label: NONE_LABEL }] },
       ...kinds.map((k) => ({
         title: KIND_LABEL[k] ?? k,
         items: FILM_STOCKS.filter((s) => s.kind === k).map((s) => ({ value: s.id, label: s.name })),

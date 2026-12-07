@@ -45,6 +45,7 @@ const ui = {
 /** Activates over a photo bag, inside a mask holding `maskBag` when one is given. */
 function rig(photoBag = {}, maskBag) {
   const commits = [];
+  const details = [];
   const stages = new Map();
   const registrations = [];
   const unregistered = [];
@@ -56,7 +57,10 @@ function rig(photoBag = {}, maskBag) {
     paramBag: photoBag,
     setDynParam: (key, value) => develop.setState((s) => ({ paramBag: { ...s.paramBag, [key]: value } })),
     setDynParams: (patch) => develop.setState((s) => ({ paramBag: { ...s.paramBag, ...patch } })),
-    commitEdit: async (label) => void commits.push(label),
+    commitEdit: async (label, options) => {
+      commits.push(label);
+      details.push(options?.detail);
+    },
   });
   const mask = fakeStore({ bag: maskBag ?? {} });
   const photoScope = {
@@ -64,7 +68,7 @@ function rig(photoBag = {}, maskBag) {
     getParam: (key) => develop.getState().paramBag[key],
     getParams: () => develop.getState().paramBag,
     setParams: (patch) => develop.getState().setDynParams(patch),
-    commit: (label) => void develop.getState().commitEdit(label),
+    commit: (label, options) => void develop.getState().commitEdit(label, options),
   };
   const maskScope = {
     maskId: "mask-1",
@@ -100,7 +104,7 @@ function rig(photoBag = {}, maskBag) {
     develop: { useParamScope: () => (maskBag === undefined ? photoScope : maskScope) },
   });
   return {
-    develop, mask, commits, stages, registrations, unregistered, textures, uploads,
+    develop, mask, commits, details, stages, registrations, unregistered, textures, uploads,
     panel: panels[0],
     render: () => panels[0].component(),
   };

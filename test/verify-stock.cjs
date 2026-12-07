@@ -114,6 +114,25 @@ function holdsEvery(atlas, table) {
   r.panel.onReset();
   check("the panel's reset turns the stock off", r.develop.getState().paramBag[STOCK] === -1);
   check("and its history step takes the panel's name", same(r.commits, ["Spektrafilm Support reset"]), r.commits.join(", "));
+  check("and says what it reset", same(r.details, ["All settings reset · Film stock None (off)"]), r.details.join(", "));
+}
+{
+  const r = rig({ [STOCK]: SLIDE, "spektrafilm-support.grain.sfGrainAmount": 0.4 });
+  const grain = findAll(r.render(), (e) => e.type === ui.Section).find((s) => s.props.title === "Grain");
+  findAll(grain.props.right, (e) => e.type === ui.Button)[0]?.props.onClick();
+  check("a section's reset says which section", same(r.details, ["Grain reset"]), r.details.join(", "));
+}
+{
+  const r = rig({});
+  const stage = r.stages.get("spektrafilm-support.film");
+  const display = stage.uniforms.find((u) => u.key === "sfStock")?.display;
+  const options = display?.options ?? [];
+  const named = (v) => options.find((o) => o.value === v)?.label;
+  check("the stock's display names -1 as the picker's None", named(-1) === "None (off)", String(named(-1)));
+  check(
+    "and every stock by its index as the picker names it",
+    FILM_STOCKS.every((s, i) => named(i) === s.name),
+  );
 }
 
 // ── Stage names ──────────────────────────────────────────────────────────────

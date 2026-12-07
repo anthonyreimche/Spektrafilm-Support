@@ -1,4 +1,4 @@
-const PA = `
+const BA = `
 const float SF_LN10 = 2.302585093;
 // Scene-linear mid-grey, which Contrast pivots on.
 const float SF_GREY = 0.18;
@@ -107,7 +107,7 @@ vec3 sf_gamut_compress(vec3 rgb) {
   vec3 dc = sf_reinhard_knee(d, 0.0, 1.0, 6.0);
   return vec3(ach) * (1.0 - dc);
 }
-`, BA = `
+`, DA = `
 // Stage 1: the film's log10 raw exposure for scene-linear rgb already scaled
 // by the exposure. tcLut is row-major tc_lut[i=tc.x][j=tc.y]; texture() maps
 // .x→column/.y→row, so tc.y picks the column and tc.x the row (not the
@@ -121,7 +121,7 @@ vec3 sf_expose(sampler2D tcLut, int k, vec3 rgb, vec3 m0, vec3 m1, vec3 m2) {
   vec3 raw = texture(tcLut, vec2(tc.y, row / (SF_TC_SIZE * float(SF_STOCKS)))).rgb * b;
   return log2(max(raw, 0.0) + 1e-10) * 0.301029996;   // log10
 }
-`, DA = (A) => `
+`, EA = (A) => `
   // ── Mask copies ──
   // A mask's copy of this stage runs right after it, on the print the stage
   // left in lin; developing that again would print a print. So the stage hands
@@ -990,37 +990,37 @@ const vec3 sfDensMax = vec3(2.0801281,2.0801281,2.0801281);`,
     filmCurves: () => Q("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MzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAAMzMDQDMzA0AzMwNAAAAAADMzA0AzMwNAMzMDQAAAAAAzMwNAMzMDQDMzA0AAAAAA"),
     filmSpec: () => Q("q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+q6qqPquqqj7NzMw9q6qqPquqqj6rqqo+zczMPauqqj6rqqo+q6qqPs3MzD2rqqo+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CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9q6qqPquqqj6rqqo+CtcjPauqqj6rqqo+q6qqPgrXIz2rqqo+q6qqPquqqj4K1yM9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")
   }
-], M = "spektrafilm-support.film", s = "spektrafilm-support.halation", h = "spektrafilm-support.grain", O = "Spektrafilm Support", o = "none", c = M + ".sfStock", u = M + ".__stock", EA = 4096, CA = 2700, i = {
+], M = "spektrafilm-support.film", s = "spektrafilm-support.halation", Y = "spektrafilm-support.grain", J = "Spektrafilm Support", O = "none", h = "None (off)", CA = { value: -1, label: h }, c = M + ".sfStock", i = M + ".__stock", kA = 4096, UA = 2700, n = {
   halTint: [1, 0.33, 0],
   grainScale: [1, 1, 1.5]
-}, e = (A) => `vec3(${A.map((P) => P.toFixed(4)).join(", ")})`, t = (A, P, B) => `const ${A} ${P}[${B.length}] = ${A}[${B.length}](${B.join(", ")});`;
-function n(A) {
+}, r = (A) => `vec3(${A.map((P) => P.toFixed(4)).join(", ")})`, t = (A, P, B) => `const ${A} ${P}[${B.length}] = ${A}[${B.length}](${B.join(", ")});`;
+function y(A) {
   return [...A.consts.matchAll(/const\s+(\w+)\s+(\w+)\s*=\s*([^;]+);/g)].map(([, P, B, C]) => ({
     type: P,
     name: B,
     value: C.trim()
   }));
 }
-const r = (A, P) => {
+const a = (A, P) => {
   const B = A.find((D) => D.name === P);
   if (!B) throw new Error(`Spektrafilm: no ${P} among the stock's constants`);
   return B.value.slice(B.value.indexOf("(") + 1, B.value.lastIndexOf(")")).split(",").map(Number);
 };
-function kA(A) {
+function zA(A) {
   var z;
-  const P = n(A), B = ["sfCoup0", "sfCoup1", "sfCoup2"].map((j) => r(P, j)), [C, D] = r(P, "sfLeFilm"), w = ((z = P.find((j) => j.name === "sfPositive")) == null ? void 0 : z.value) === "true", k = A.filmCurves(), T = (D - C) / 255;
+  const P = y(A), B = ["sfCoup0", "sfCoup1", "sfCoup2"].map((j) => a(P, j)), [C, D] = a(P, "sfLeFilm"), w = ((z = P.find((j) => j.name === "sfPositive")) == null ? void 0 : z.value) === "true", k = A.filmCurves(), T = (D - C) / 255;
   let g = 0;
   for (let j = 0; j < 255; j++) {
-    const q = [0, 1, 2].map((J) => (k[(j + 1) * 4 + J] - k[j * 4 + J]) / T * (w ? -1 : 1));
-    for (const J of B)
-      g = Math.max(g, q.reduce((R, H, N) => R + H * J[N], 0));
+    const q = [0, 1, 2].map((o) => (k[(j + 1) * 4 + o] - k[j * 4 + o]) / T * (w ? -1 : 1));
+    for (const o of B)
+      g = Math.max(g, q.reduce((R, H, N) => R + H * o[N], 0));
   }
   return g;
 }
-function UA(A) {
+function wA(A) {
   const P = (D) => [
-    ...n(D),
-    { type: "float", name: "sfCouplerSlope", value: kA(D).toFixed(6) }
+    ...y(D),
+    { type: "float", name: "sfCouplerSlope", value: zA(D).toFixed(6) }
   ], B = P(A[0]), C = A.map((D) => {
     const w = new Map(P(D).map((k) => [k.name, k]));
     return B.map((k) => {
@@ -1036,7 +1036,7 @@ function UA(A) {
 `)
   };
 }
-function zA(A) {
+function jA(A) {
   var w;
   const P = ((w = A[0]) == null ? void 0 : w.tcSize) ?? 0, B = A.find((k) => k.tcSize !== P);
   if (B) throw new Error(`Spektrafilm: stock ${B.id}'s chromaticity table is ${B.tcSize}², not ${P}²`);
@@ -1053,19 +1053,19 @@ function zA(A) {
     filmSpec: { data: C(A.map((k) => k.filmSpec())), width: 81, height: 4 * D, format: "rgba16f" }
   };
 }
-function wA(A = F) {
+function TA(A = F) {
   const P = [
-    { key: "sfStock", glslType: "int", default: -1, label: "Film stock" },
+    { key: "sfStock", glslType: "int", default: -1, label: "Film stock", display: { options: [CA, ...A.map((C, D) => ({ value: D, label: C.name }))] } },
     { key: "sfExposure", glslType: "float", default: 0, range: { min: -3, max: 3, step: 0.01 }, label: "Exposure" },
     { key: "sfPrintExp", glslType: "float", default: 1, range: { min: 0.2, max: 3, step: 0.01 }, label: "Print Exposure" },
     { key: "sfCouplerAmt", glslType: "float", default: 1, range: { min: 0, max: 2, step: 0.01 }, label: "Coupler Amount" },
     { key: "sfContrast", glslType: "float", default: 1, range: { min: 0.5, max: 2, step: 0.01 }, label: "Contrast" },
     { key: "sfFiltM", glslType: "float", default: 0, range: { min: -100, max: 100, step: 1 }, label: "Filtration M" },
     { key: "sfFiltY", glslType: "float", default: 0, range: { min: -100, max: 100, step: 1 }, label: "Filtration Y" }
-  ], B = UA(A);
+  ], B = wA(A);
   return {
     id: M,
-    name: `${O} film`,
+    name: `${J} film`,
     phase: "tone-map",
     uniforms: P,
     textures: [
@@ -1074,14 +1074,14 @@ function wA(A = F) {
       { key: "filmSpec", kind: "lut", format: "rgba16f" }
     ],
     helpers: [
-      PA,
+      BA,
       `const int SF_STOCKS = ${A.length};`,
       `const float SF_TC_SIZE = ${A[0].tcSize}.0;`,
-      BA,
+      DA,
       B.helpers
     ].join(`
 `),
-    glsl: DA(B.select),
+    glsl: EA(B.select),
     // The scene and settings a mask's copy develops again, and the stock, which
     // the copies and the effects read (see filmGlsl).
     produces: [
@@ -1095,16 +1095,16 @@ function wA(A = F) {
     mask: { maskable: !0 }
   };
 }
-const y = "int sfK = int(isv_spektrafilmStock + 0.5) - 1;";
-function jA(A = F) {
+const S = "int sfK = int(isv_spektrafilmStock + 0.5) - 1;";
+function gA(A = F) {
   const P = "vec3(0.2126, 0.7152, 0.0722)", B = A.length > 0, C = B ? [
-    t("vec3", "sfHalTintOf", A.map((D) => D.kind === "bw" ? "vec3(1.0)" : e(D.fx.halTint))),
+    t("vec3", "sfHalTintOf", A.map((D) => D.kind === "bw" ? "vec3(1.0)" : r(D.fx.halTint))),
     t("bool", "sfHalMonoOf", A.map((D) => String(D.kind === "bw")))
   ].join(`
 `) : "";
   return {
     id: s,
-    name: `${O} halation`,
+    name: `${J} halation`,
     phase: "effects",
     priority: 50,
     space: { encoding: "perceptual" },
@@ -1121,12 +1121,12 @@ function jA(A = F) {
     ],
     helpers: C,
     glsl: `
-      ${B ? y : ""}
+      ${B ? S : ""}
       if (sfHalAmount > 0.0${B ? " && sfK >= 0" : ""}) {
-        vec3 sfTint = ${B ? "sfHalTintOf[sfK]" : e(i.halTint)};
+        vec3 sfTint = ${B ? "sfHalTintOf[sfK]" : r(n.halTint)};
 #if SL_PROCESS_VERSION >= 2
         vec2 sfSrc = vec2(textureSize(uImage, 0));
-        float sfLod = clamp(sfHalSize, 0.0, 8.0) + log2(max(sfSrc.x, sfSrc.y) / ${EA}.0);
+        float sfLod = clamp(sfHalSize, 0.0, 8.0) + log2(max(sfSrc.x, sfSrc.y) / ${kA}.0);
         vec3 sfBlur = textureLod(uImage, srcUv, max(sfLod, 0.0)).rgb;
 #else
         vec3 sfBlur = textureLod(uImage, srcUv, clamp(sfHalSize, 0.0, 8.0)).rgb;
@@ -1148,7 +1148,7 @@ function jA(A = F) {
       }`
   };
 }
-function TA(A = F) {
+function MA(A = F) {
   const P = A.length > 0, B = (D) => {
     const w = (D.grainScale[0] + D.grainScale[1] + D.grainScale[2]) / 3 || 1;
     return `vec3(${D.grainScale.map((k) => (k / w).toFixed(4)).join(", ")})`;
@@ -1158,8 +1158,8 @@ function TA(A = F) {
   ].join(`
 `) : "";
   return {
-    id: h,
-    name: `${O} grain`,
+    id: Y,
+    name: `${J} grain`,
     phase: "effects",
     priority: 60,
     space: { encoding: "perceptual" },
@@ -1198,7 +1198,7 @@ function TA(A = F) {
       }
       ${C}`,
     glsl: `
-      ${P ? y : ""}
+      ${P ? S : ""}
       if (sfGrainAmount > 0.0${P ? " && sfK >= 0" : ""}) {
 #if SL_PROCESS_VERSION >= 2
         vec3 sfGrainBase = clamp(c, 0.0, 1.0);
@@ -1207,11 +1207,11 @@ function TA(A = F) {
         vec3 sfGrainBase = c;
 #endif
         // Frame-relative, square-celled, resolution-independent grain coordinate.
-        vec2 gbase = vec2(srcUv.x * uImageAspect, srcUv.y) * (${CA}.0 / max(sfGrainSize, 0.5));
+        vec2 gbase = vec2(srcUv.x * uImageAspect, srcUv.y) * (${UA}.0 / max(sfGrainSize, 0.5));
         // Per-channel coarseness (÷scale) + a per-channel offset so the three
         // channels are independent (coloured grain), not one luminance grain tinted.
         // B&W stocks override this with a single shared noise (monochrome grain).
-        vec3 gs = ${P ? "sfGrainScaleOf[sfK]" : B(i)};
+        vec3 gs = ${P ? "sfGrainScaleOf[sfK]" : B(n)};
         vec3 gn = ${P ? "sfGrainMonoOf[sfK]" : "false"}
           ? vec3(sfGrain2(gbase) - 0.5)
           : vec3(
@@ -1225,72 +1225,72 @@ function TA(A = F) {
       }`
   };
 }
-let I = null, gA = 1, G = null;
-function MA(A) {
-  if (A === o) return -1;
+let I = null, FA = 1, G = null;
+function NA(A) {
+  if (A === O) return -1;
   const P = F.findIndex((B) => B.id === A);
   return P >= 0 ? P : 0;
 }
-function FA(A) {
+function IA(A) {
   var B;
-  const P = A[c] ?? A[u];
-  return typeof P == "number" ? P < 0 ? o : ((B = F[P]) == null ? void 0 : B.id) ?? o : o;
+  const P = A[c] ?? A[i];
+  return typeof P == "number" ? P < 0 ? O : ((B = F[P]) == null ? void 0 : B.id) ?? O : O;
 }
-function a(A, P) {
-  const B = P[u];
+function u(A, P) {
+  const B = P[i];
   P[c] === void 0 && typeof B == "number" && A.stores.useDevelopStore.getState().setDynParam(c, B);
 }
-function NA(A) {
-  const P = ++gA;
-  for (const [B, C] of Object.entries(zA(F)))
+function qA(A) {
+  const P = ++FA;
+  for (const [B, C] of Object.entries(jA(F)))
     A.setStageTexture(M, B, { ...C, version: P });
 }
-const l = { stage: M, key: "sfExposure", label: "Exposure", min: -3, max: 3, dflt: 0, step: 0.01, tip: "Film exposure, in stops" }, S = { stage: M, key: "sfPrintExp", label: "Print", min: 0.2, max: 3, dflt: 1, step: 0.01, tip: "Print exposure: the enlarger's lamp time" }, v = { stage: M, key: "sfCouplerAmt", label: "Couplers", min: 0, max: 2, dflt: 1, step: 0.01, tip: "DIR coupler amount: inter-layer colour cross-talk. 0 is off: flatter, less saturated. Above 1 it eases off before neutrals take a cast" }, IA = { stage: M, key: "sfFiltM", label: "Filtration M", min: -100, max: 100, dflt: 0, step: 1, tip: "Enlarger colour-head magenta filtration" }, qA = { stage: M, key: "sfFiltY", label: "Filtration Y", min: -100, max: 100, dflt: 0, step: 1, tip: "Enlarger colour-head yellow filtration" }, K = (A, P) => ({ stage: M, key: "sfContrast", label: A, min: 0.5, max: 2, dflt: 1, step: 0.01, tip: P }), x = [
+const l = { stage: M, key: "sfExposure", label: "Exposure", min: -3, max: 3, dflt: 0, step: 0.01, tip: "Film exposure, in stops" }, v = { stage: M, key: "sfPrintExp", label: "Print", min: 0.2, max: 3, dflt: 1, step: 0.01, tip: "Print exposure: the enlarger's lamp time" }, m = { stage: M, key: "sfCouplerAmt", label: "Couplers", min: 0, max: 2, dflt: 1, step: 0.01, tip: "DIR coupler amount: inter-layer colour cross-talk. 0 is off: flatter, less saturated. Above 1 it eases off before neutrals take a cast" }, JA = { stage: M, key: "sfFiltM", label: "Filtration M", min: -100, max: 100, dflt: 0, step: 1, tip: "Enlarger colour-head magenta filtration" }, oA = { stage: M, key: "sfFiltY", label: "Filtration Y", min: -100, max: 100, dflt: 0, step: 1, tip: "Enlarger colour-head yellow filtration" }, K = (A, P) => ({ stage: M, key: "sfContrast", label: A, min: 0.5, max: 2, dflt: 1, step: 0.01, tip: P }), x = [
   l,
-  S,
   v,
+  m,
   K("Contrast", "Print contrast: the paper grade. Above 1 is harder, below 1 softer"),
-  IA,
-  qA
-], JA = [
+  JA,
+  oA
+], OA = [
+  l,
+  m,
+  K("Contrast", "Film contrast. Above 1 is harder, below 1 softer")
+], HA = [
   l,
   v,
-  K("Contrast", "Film contrast. Above 1 is harder, below 1 softer")
-], oA = [
-  l,
-  S,
   K("Grade", "Paper grade: the print's contrast. Above 1 is harder, below 1 softer")
-], m = [
+], f = [
   { stage: s, key: "sfHalAmount", label: "Amount", min: 0, max: 1, dflt: 0, step: 0.01 },
   { stage: s, key: "sfHalSize", label: "Size", min: 0, max: 8, dflt: 4, step: 0.1 },
   { stage: s, key: "sfHalThreshold", label: "Threshold", min: 0, max: 2, dflt: 0.6, step: 0.01 }
-], f = [
-  { stage: h, key: "sfGrainAmount", label: "Amount", min: 0, max: 1, dflt: 0, step: 0.01 },
-  { stage: h, key: "sfGrainSize", label: "Size", min: 0.5, max: 5, dflt: 1.5, step: 0.1 }
+], b = [
+  { stage: Y, key: "sfGrainAmount", label: "Amount", min: 0, max: 1, dflt: 0, step: 0.01 },
+  { stage: Y, key: "sfGrainSize", label: "Size", min: 0.5, max: 5, dflt: 1.5, step: 0.1 }
 ];
-function OA(A, P) {
+function GA(A, P) {
   const B = Math.max(0, -Math.floor(Math.log10(P)));
   return Number((Math.round(A / P) * P).toFixed(B));
 }
-function HA(A) {
-  return A === "slide" ? JA : A === "bw" ? oA : x;
+function cA(A) {
+  return A === "slide" ? OA : A === "bw" ? HA : x;
 }
-function GA(A) {
+function tA(A) {
   return [
-    { id: "film", title: "Film", hint: A === "slide" ? "Slide exposure, development and contrast (reversal film, scanned directly — no enlarger print)." : A === "bw" ? "Darkroom black & white: film exposure, print exposure (print lightness) and paper grade (contrast)." : "Negative exposure, enlarger print, development and live colour-head filtration.", ctrls: HA(A) },
-    { id: "halation", title: "Halation", hint: "Back-reflection highlight glow, tinted to the selected stock. Off at 0.", ctrls: m },
-    { id: "grain", title: "Grain", hint: "Midtone-peaked, per-channel film grain at the stock's coarseness. Off at 0.", ctrls: f }
+    { id: "film", title: "Film", hint: A === "slide" ? "Slide exposure, development and contrast (reversal film, scanned directly — no enlarger print)." : A === "bw" ? "Darkroom black & white: film exposure, print exposure (print lightness) and paper grade (contrast)." : "Negative exposure, enlarger print, development and live colour-head filtration.", ctrls: cA(A) },
+    { id: "halation", title: "Halation", hint: "Back-reflection highlight glow, tinted to the selected stock. Off at 0.", ctrls: f },
+    { id: "grain", title: "Grain", hint: "Midtone-peaked, per-channel film grain at the stock's coarseness. Off at 0.", ctrls: b }
   ];
 }
-const cA = Object.fromEntries(
-  [...x, ...m, ...f].map((A) => [`${A.stage}.${A.key}`, A.dflt])
+const sA = Object.fromEntries(
+  [...x, ...f, ...b].map((A) => [`${A.stage}.${A.key}`, A.dflt])
 );
-function tA(A) {
-  A.stores.useDevelopStore.getState().setDynParams({ ...cA, [c]: -1 }), A.stores.useDevelopStore.getState().commitEdit(`${O} reset`);
+function RA(A) {
+  A.stores.useDevelopStore.getState().setDynParams({ ...sA, [c]: -1 }), A.stores.useDevelopStore.getState().commitEdit(`${J} reset`, { detail: `All settings reset · Film stock ${h}` });
 }
-const sA = "https://github.com/andreavolpato/spektrafilm", RA = "https://github.com/anthonyreimche/Spektrafilm-Support-for-Safelight#adding-your-own-stocks", pA = `python tools/extract_stock.py --emit
+const pA = "https://github.com/andreavolpato/spektrafilm", YA = "https://github.com/anthonyreimche/Spektrafilm-Support-for-Safelight#adding-your-own-stocks", hA = `python tools/extract_stock.py --emit
 npm run build`;
-function YA({ React: A, ui: P }) {
+function lA({ React: A, ui: P }) {
   const [B, C] = A.useState(!1), D = A.createElement, { Button: w, Section: k, Stack: T } = P, g = (z, j) => D(w, {
     variant: "secondary",
     size: "sm",
@@ -1314,26 +1314,26 @@ function YA({ React: A, ui: P }) {
             title: "No film-stock data is bundled. Install the Spektrafilm engine (Python 3.13), run this command in the extension folder, then reload the extension.",
             onClick: () => {
               var z;
-              (z = navigator.clipboard) == null || z.writeText(pA), C(!0), setTimeout(() => C(!1), 1500);
+              (z = navigator.clipboard) == null || z.writeText(hA), C(!0), setTimeout(() => C(!1), 1500);
             }
           },
           B ? "Copied ✓" : "Copy generate command"
         ),
-        g(sA, "Spektrafilm engine (GitHub) ↗"),
-        g(RA, "Setup guide ↗")
+        g(pA, "Spektrafilm engine (GitHub) ↗"),
+        g(YA, "Setup guide ↗")
       )
     )
   );
 }
-function hA(A) {
+function KA(A) {
   I = A;
   const P = A.react;
   if (F.length > 0) {
-    A.registerProcessingStage(wA()), NA(A);
+    A.registerProcessingStage(TA()), qA(A);
     const C = A.stores.useDevelopStore;
-    a(A, C.getState().paramBag ?? {}), G = C.subscribe((D) => a(A, D.paramBag ?? {}));
+    u(A, C.getState().paramBag ?? {}), G = C.subscribe((D) => u(A, D.paramBag ?? {}));
   }
-  A.registerProcessingStage(jA()), A.registerProcessingStage(TA()), A.registerPipeline({
+  A.registerProcessingStage(gA()), A.registerProcessingStage(MA()), A.registerPipeline({
     id: "spektrafilm-support.transform",
     name: "Spektrafilm",
     description: "Plain sRGB encode with the RAW base curve and highlight shoulder off — the correct view transform for the Spektrafilm film stage (the film provides the tone rendering).",
@@ -1345,26 +1345,26 @@ function hA(A) {
     skipToneShoulder: !0
   });
   function B() {
-    const C = A.components.Slider, { Button: D, Field: w, Section: k, Select: T, Stack: g } = A.ui, z = A.stores.useDevelopStore, j = z((E) => E.paramBag), q = A.develop.useParamScope(), J = q.maskId !== null, R = q.getParams(), H = FA(j);
+    const C = A.components.Slider, { Button: D, Field: w, Section: k, Select: T, Stack: g } = A.ui, z = A.stores.useDevelopStore, j = z((E) => E.paramBag), q = A.develop.useParamScope(), o = q.maskId !== null, R = q.getParams(), H = IA(j);
     if (F.length === 0)
-      return P.createElement(YA, { React: P, ui: A.ui });
-    const N = P.createElement, p = () => q.commit(O), d = (E) => {
+      return P.createElement(lA, { React: P, ui: A.ui });
+    const N = P.createElement, d = () => q.commit(J), L = (E) => {
       const U = R[`${E.stage}.${E.key}`];
       return typeof U == "number" ? U : E.dflt;
-    }, L = (E) => N(C, {
+    }, Z = (E) => N(C, {
       key: E.key,
       label: E.label,
       title: E.tip,
-      value: d(E),
+      value: L(E),
       min: E.min,
       max: E.max,
       step: E.step,
       defaultValue: E.dflt,
-      onChange: (U) => q.setParams({ [`${E.stage}.${E.key}`]: OA(U, E.step) }),
-      onCommit: p
-    }), b = (E) => E.ctrls.some((U) => d(U) !== U.dflt), W = (E) => {
-      q.setParams(Object.fromEntries(E.ctrls.map((U) => [`${U.stage}.${U.key}`, U.dflt]))), p();
-    }, X = (E) => N(
+      onChange: (U) => q.setParams({ [`${E.stage}.${E.key}`]: GA(U, E.step) }),
+      onCommit: d
+    }), W = (E) => E.ctrls.some((U) => L(U) !== U.dflt), X = (E) => {
+      q.setParams(Object.fromEntries(E.ctrls.map((U) => [`${U.stage}.${U.key}`, U.dflt]))), q.commit(J, { detail: `${E.title} reset` });
+    }, _ = (E) => N(
       k,
       {
         key: E.id,
@@ -1372,22 +1372,22 @@ function hA(A) {
         titleTip: E.hint,
         collapsible: !0,
         defaultOpen: E.id === "film",
-        right: b(E) ? N(D, { variant: "ghost", size: "sm", onClick: () => W(E) }, "Reset") : null
+        right: W(E) ? N(D, { variant: "ghost", size: "sm", onClick: () => X(E) }, "Reset") : null
       },
-      N(g, { gap: 2 }, ...E.ctrls.map(L))
-    ), _ = {
+      N(g, { gap: 2 }, ...E.ctrls.map(Z))
+    ), $ = {
       negative: "Colour negative",
       cine: "Cinema",
       slide: "Slide / reversal",
       bw: "Black & white"
-    }, $ = F.map((E) => E.kind).filter((E, U, QA) => QA.indexOf(E) === U), AA = [
-      { items: [{ value: o, label: "None (off)" }] },
-      ...$.map((E) => ({
-        title: _[E] ?? E,
+    }, AA = F.map((E) => E.kind).filter((E, U, PA) => PA.indexOf(E) === U), QA = [
+      { items: [{ value: O, label: h }] },
+      ...AA.map((E) => ({
+        title: $[E] ?? E,
         items: F.filter((U) => U.kind === E).map((U) => ({ value: U.id, label: U.name }))
       }))
-    ], Z = F.find((E) => E.id === H) ?? F[0], Y = H === o, V = GA(Z.kind);
-    return J ? Y ? N(k, { title: "Film", titleTip: "This photo has no film stock yet. Choose one in the Spektrafilm Support panel, then shape it here." }, null) : N(g, { gap: 2 }, ...V[0].ctrls.map(L)) : N(
+    ], V = F.find((E) => E.id === H) ?? F[0], p = H === O, e = tA(V.kind);
+    return o ? p ? N(k, { title: "Film", titleTip: "This photo has no film stock yet. Choose one in the Spektrafilm Support panel, then shape it here." }, null) : N(g, { gap: 2 }, ...e[0].ctrls.map(Z)) : N(
       g,
       { gap: 8, style: { padding: 12 } },
       N(
@@ -1395,40 +1395,40 @@ function hA(A) {
         { label: "Film stock" },
         N(T, {
           value: H,
-          groups: AA,
+          groups: QA,
           ariaLabel: "Film stock",
-          title: Y ? "Spektrafilm is off. Choose a film stock to enable it, and switch the photo’s display transform back from “Spektrafilm”." : Z.description,
+          title: p ? "Spektrafilm is off. Choose a film stock to enable it, and switch the photo’s display transform back from “Spektrafilm”." : V.description,
           onChange: (E) => {
-            z.getState().setDynParam(c, MA(E)), p();
+            z.getState().setDynParam(c, NA(E)), d();
           }
         })
       ),
-      Y ? null : V.map(X)
+      p ? null : e.map(_)
     );
   }
   A.registerPanel({
     id: "spektrafilm-support.panel",
-    title: O,
+    title: J,
     component: B,
     defaultDock: { module: "develop", direction: "right", order: 6, width: 260 },
     modules: ["develop"],
-    onReset: () => tA(A),
+    onReset: () => RA(A),
     // The same panel edits a mask's film settings in the Masking panel's
     // Adjust tab. Every stock's controls are a subset of the negative's.
     mask: { component: B, owns: x.map((C) => `${C.stage}.${C.key}`) }
   });
 }
-function lA() {
+function xA() {
   G == null || G(), G = null, I == null || I.setStageTexture(M, "filmTc", null), I == null || I.setStageTexture(M, "filmCurves", null), I == null || I.setStageTexture(M, "filmSpec", null), I = null;
 }
 export {
-  EA as HAL_REF_EDGE,
-  hA as activate,
-  zA as buildAtlases,
-  TA as buildGrainStage,
-  jA as buildHalationStage,
-  wA as buildStage,
-  kA as couplerDonorSlope,
-  lA as deactivate
+  kA as HAL_REF_EDGE,
+  KA as activate,
+  jA as buildAtlases,
+  MA as buildGrainStage,
+  gA as buildHalationStage,
+  TA as buildStage,
+  zA as couplerDonorSlope,
+  xA as deactivate
 };
 //# sourceMappingURL=index.js.map
