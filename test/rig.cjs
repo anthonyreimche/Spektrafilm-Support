@@ -42,8 +42,18 @@ const ui = {
   },
 };
 
-/** Activates over a photo bag, inside a mask holding `maskBag` when one is given. */
-function rig(photoBag = {}, maskBag) {
+/** Fills `{name}` placeholders the way core does. */
+const fill = (text, values) =>
+  text.replace(/\{(\w+)\}/g, (token, name) => (values?.[name] === undefined ? token : String(values[name])));
+
+/** Activates over a photo bag, inside a mask holding `maskBag` when one is
+ *  given. `messages` is a locale file; a key it lacks shows as the English. */
+function rig(photoBag = {}, maskBag, { messages = {} } = {}) {
+  const asked = new Set();
+  const t = (key, values) => {
+    asked.add(key);
+    return fill(messages[key] ?? key, values);
+  };
   const commits = [];
   const details = [];
   const stages = new Map();
@@ -52,6 +62,7 @@ function rig(photoBag = {}, maskBag) {
   const textures = new Map();
   const uploads = [];
   const panels = [];
+  const pipelines = [];
   const develop = fakeStore({
     photoId: "p1",
     paramBag: photoBag,
@@ -95,16 +106,17 @@ function rig(photoBag = {}, maskBag) {
       uploads.push(`${stageId}.${key}`);
       textures.set(`${stageId}.${key}`, tex);
     },
-    registerPipeline: () => undefined,
+    registerPipeline: (p) => void pipelines.push(p),
     registerPanel: (p) => void panels.push(p),
     settings: { get: (_key, fallback) => fallback, set: () => undefined },
+    i18n: { t, useT: () => t, language: () => "en", useLanguage: () => "en", onChange: () => () => undefined },
     components: { Slider },
     ui,
     stores: { useDevelopStore: develop },
     develop: { useParamScope: () => (maskBag === undefined ? photoScope : maskScope) },
   });
   return {
-    develop, mask, commits, details, stages, registrations, unregistered, textures, uploads,
+    develop, mask, commits, details, stages, registrations, unregistered, textures, uploads, asked, t, pipelines,
     panel: panels[0],
     render: () => panels[0].component(),
   };

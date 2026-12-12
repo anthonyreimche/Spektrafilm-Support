@@ -87,6 +87,15 @@ film-curve **Contrast**; **black & white** shows the darkroom essentials —
 Exposure, Print and **Grade** (the paper grade) (couplers and colour-head filtration
 are meaningless for a neutral silver emulsion).
 
+## Languages
+
+From 2.5.0, on Safelight 3.2.11 or newer, the panel, the stock picker and its
+descriptions, and the **Spektrafilm** display transform's description follow
+Safelight's language: English, French, German, Simplified Chinese and
+Traditional Chinese. The translations are in `locales/`, keyed by the English
+text. Stock names stay as they are, and Undo's step names stay in English,
+because they are saved with the edit.
+
 ## Bundled film stocks
 
 Twenty-six stocks ship in the picker, grouped by family.

@@ -113,6 +113,7 @@ interface ParamScope {
 // React as the host hands it over (api.react). The bundle never imports React,
 // so only the calls the panel makes are typed.
 type ReactNode = unknown;
+type Translate = SafelightAPI["i18n"]["t"];
 type Component<P> = (props: P) => ReactNode;
 interface ReactApi {
   createElement<P>(type: string | Component<P>, props?: P | null, ...children: ReactNode[]): ReactNode;
@@ -181,6 +182,17 @@ interface SafelightAPI {
   settings: {
     get<T>(key: string, fallback: T): T;
     set(key: string, value: unknown): void;
+  };
+  /** This extension's translations: locales/<code>.json, keyed by the English
+   *  text, read before activate. A key no file has shows as English, its
+   *  placeholders filled. Registered text (titles, settings) is translated by
+   *  Safelight under the same English keys. Needs Safelight 3.2.11. */
+  i18n: {
+    t(key: string, values?: Readonly<Record<string, string | number>>): string;
+    useT(): (key: string, values?: Readonly<Record<string, string | number>>) => string;
+    language(): string;
+    useLanguage(): string;
+    onChange(listener: (language: string) => void): () => void;
   };
   components: { Slider: Component<SliderProps> };
   ui: UiKit;
@@ -687,7 +699,7 @@ const REGEN_CMD = "python tools/extract_stock.py --emit\nnpm run build";
 // Shown in place of the controls when no film-stock data is bundled. The looks
 // are generated offline from Andrea Volpato's spectral engine (GPLv3) and baked
 // into the extension; this guides the user through producing them.
-function GettingStarted({ React, ui }: { React: ReactApi; ui: UiKit }) {
+export function GettingStarted({ React, ui, t }: { React: ReactApi; ui: UiKit; t: Translate }) {
   const [copied, setCopied] = React.useState(false);
   const h = React.createElement;
   const { Button, Section, Stack } = ui;
@@ -696,23 +708,23 @@ function GettingStarted({ React, ui }: { React: ReactApi; ui: UiKit }) {
     h(Button, {
       variant: "secondary", size: "sm", full: true, title: href,
       onClick: () => void window.open(href, "_blank", "noopener,noreferrer"),
-    }, label);
+    }, t(label));
   return h(
     Stack,
     { gap: 8, style: { padding: 12 } },
-    h(Section, { title: "Spektrafilm not set up" },
+    h(Section, { title: t("Spektrafilm not set up") },
       h(Stack, { gap: 6 },
         h(Button,
           {
             full: true,
-            title: "No film-stock data is bundled. Install the Spektrafilm engine (Python 3.13), run this command in the extension folder, then reload the extension.",
+            title: t("No film-stock data is bundled. Install the Spektrafilm engine (Python 3.13), run this command in the extension folder, then reload the extension."),
             onClick: () => {
               void navigator.clipboard?.writeText(REGEN_CMD);
               setCopied(true);
               setTimeout(() => setCopied(false), 1500);
             },
           },
-          copied ? "Copied ✓" : "Copy generate command"),
+          copied ? t("Copied ✓") : t("Copy generate command")),
         link(ENGINE_URL, "Spektrafilm engine (GitHub) ↗"),
         link(GUIDE_URL, "Setup guide ↗"))),
   );
@@ -762,6 +774,7 @@ export function activate(api: SafelightAPI): void {
     const useDevelopStore = api.stores.useDevelopStore;
     const paramBag = useDevelopStore((s) => s.paramBag);
     const scope = api.develop.useParamScope();
+    const t = api.i18n.useT();
     const inMask = scope.maskId !== null;
     const values = scope.getParams();
     // The selected stock is DERIVED from the per-image paramBag (re-rendered on
@@ -773,7 +786,7 @@ export function activate(api: SafelightAPI): void {
     // getting-started view instead (the looks are generated offline from the
     // Spektrafilm engine, then baked into the extension).
     if (FILM_STOCKS.length === 0) {
-      return React.createElement(GettingStarted, { React, ui: api.ui });
+      return React.createElement(GettingStarted, { React, ui: api.ui, t });
     }
 
     const h = React.createElement;
@@ -786,7 +799,7 @@ export function activate(api: SafelightAPI): void {
     };
     const renderCtrl = (c: Ctrl) =>
       h(Slider, {
-        key: c.key, label: c.label, title: c.tip, value: valOf(c), min: c.min, max: c.max, step: c.step,
+        key: c.key, label: t(c.label), title: c.tip === undefined ? undefined : t(c.tip), value: valOf(c), min: c.min, max: c.max, step: c.step,
         defaultValue: c.dflt,
         onChange: (v: number) => scope.setParams({ [`${c.stage}.${c.key}`]: onStep(v, c.step) }),
         onCommit: commit,
@@ -805,12 +818,12 @@ export function activate(api: SafelightAPI): void {
       h(Section,
         {
           key: sec.id,
-          title: sec.title,
-          titleTip: sec.hint,
+          title: t(sec.title),
+          titleTip: t(sec.hint),
           collapsible: true,
           defaultOpen: sec.id === "film",
           right: sectionDirty(sec)
-            ? h(Button, { variant: "ghost", size: "sm", onClick: () => resetSection(sec) }, "Reset")
+            ? h(Button, { variant: "ghost", size: "sm", onClick: () => resetSection(sec) }, t("Reset"))
             : null,
         },
         h(Stack, { gap: 2 }, ...sec.ctrls.map(renderCtrl)));
@@ -820,9 +833,9 @@ export function activate(api: SafelightAPI): void {
     };
     const kinds = FILM_STOCKS.map((s) => s.kind).filter((k, i, a) => a.indexOf(k) === i);
     const groups: SelectGroup[] = [
-      { items: [{ value: NONE_ID, label: NONE_LABEL }] },
+      { items: [{ value: NONE_ID, label: t(NONE_LABEL) }] },
       ...kinds.map((k) => ({
-        title: KIND_LABEL[k] ?? k,
+        title: t(KIND_LABEL[k] ?? k),
         items: FILM_STOCKS.filter((s) => s.kind === k).map((s) => ({ value: s.id, label: s.name })),
       })),
     ];
@@ -834,7 +847,7 @@ export function activate(api: SafelightAPI): void {
     // so a mask's copy is the bare slider group, as core's Basic card is.
     if (inMask) {
       return isNone
-        ? h(Section, { title: "Film", titleTip: "This photo has no film stock yet. Choose one in the Spektrafilm Support panel, then shape it here." }, null)
+        ? h(Section, { title: t("Film"), titleTip: t("This photo has no film stock yet. Choose one in the Spektrafilm Support panel, then shape it here.") }, null)
         : h(Stack, { gap: 2 }, ...sections[0].ctrls.map(renderCtrl));
     }
 
@@ -842,14 +855,14 @@ export function activate(api: SafelightAPI): void {
       Stack,
       { gap: 8, style: { padding: 12 } },
       h(Field,
-        { label: "Film stock" },
+        { label: t("Film stock") },
         h(Select, {
           value: stock,
           groups,
-          ariaLabel: "Film stock",
+          ariaLabel: t("Film stock"),
           title: isNone
-            ? "Spektrafilm is off. Choose a film stock to enable it, and switch the photo’s display transform back from “Spektrafilm”."
-            : activeStock.description,
+            ? t("Spektrafilm is off. Choose a film stock to enable it, and switch the photo’s display transform back from “Spektrafilm”.")
+            : t(activeStock.description),
           onChange: (id: string) => {
             useDevelopStore.getState().setDynParam(K_STOCK, stockIndexForId(id));
             commit();
