@@ -166,8 +166,8 @@ vec3 sf_expose(sampler2D tcLut, int k, vec3 rgb, vec3 m0, vec3 m1, vec3 m2) {
 }
 `;
 
-/** The film transform on scene-linear sRGB `lin`, for the stock the photo's
- *  sfStock picks. `select` declares that stock's constants from `sfK`.
+/** The film transform on scene-linear sRGB `lin`, for the stock sfStock picks.
+ *  `select` declares that stock's constants from `sfK`.
  *  Writes scene-linear print colour (the "Spektrafilm" display transform then
  *  encodes it); with no stock, lin passes through untouched. Uniforms +
  *  textures are namespaced by the stage at registration. */
@@ -175,26 +175,30 @@ export const filmGlsl = (select: string): string => `
   // ── Mask copies ──
   // A mask's copy of this stage runs right after it, on the print the stage
   // left in lin; developing that again would print a print. So the stage hands
-  // on the scene it developed and its own settings, and a copy, whose isv
+  // on the scene it was given and its own settings, and a copy, whose isv
   // values start out as the stage's, develops that scene with its mask's
   // settings on top: exposure and filtration add, print exposure, coupler
-  // amount and contrast multiply. The stage itself finds them unset. The
-  // stock (sfStock, -1 for none) is the photo's: a copy takes the stage's,
-  // and Halation and Grain read it from isv_spektrafilmStock (stock + 1).
+  // amount and contrast multiply. The stage itself finds them unset. A copy
+  // whose mask names no stock (sfStock -1) takes the photo's, which Halation
+  // and Grain read too, from isv_spektrafilmStock (stock + 1). The scene goes
+  // on without a stock as well, so a mask with a stock of its own never
+  // develops an overlapping mask's print; settings left on a photo whose stock
+  // is off don't.
   bool sfCopy = isv_spektrafilmScene.w > 0.0;
-  int sfK = sfCopy ? int(isv_spektrafilmStock + 0.5) - 1
-    : (sfStock >= 0 && sfStock < SF_STOCKS ? sfStock : -1);
-  if (!sfCopy) isv_spektrafilmStock = float(sfK + 1);
+  int sfK = sfStock >= 0 && sfStock < SF_STOCKS ? sfStock : -1;
+  if (sfCopy) {
+    if (sfK < 0) sfK = int(isv_spektrafilmStock + 0.5) - 1;
+  } else {
+    isv_spektrafilmStock = float(sfK + 1);
+    isv_spektrafilmScene = vec4(lin, 1.0);
+    isv_spektrafilmLive = sfK >= 0 ? vec4(sfExposure, sfPrintExp, sfCouplerAmt, sfContrast) : vec4(0.0, 1.0, 1.0, 1.0);
+    isv_spektrafilmFilt = sfK >= 0 ? vec2(sfFiltM, sfFiltY) : vec2(0.0);
+  }
   if (sfK >= 0) {
 ${select}
     float sfCurveRow = float(sfK * 3);
     float sfCurveRows = float(3 * SF_STOCKS);
     int sfSpecRow = sfK * 4;
-    if (!sfCopy) {
-      isv_spektrafilmScene = vec4(lin, 1.0);
-      isv_spektrafilmLive = vec4(sfExposure, sfPrintExp, sfCouplerAmt, sfContrast);
-      isv_spektrafilmFilt = vec2(sfFiltM, sfFiltY);
-    }
     vec3 sfScene = isv_spektrafilmScene.rgb;
     vec4 sfBase = sfCopy ? isv_spektrafilmLive : vec4(0.0, 1.0, 1.0, 1.0);
     vec2 sfBaseFilt = sfCopy ? isv_spektrafilmFilt : vec2(0.0);

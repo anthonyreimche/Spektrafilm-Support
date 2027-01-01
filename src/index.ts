@@ -218,6 +218,8 @@ const PANEL_TITLE = "Spektrafilm Support";
 // lin through and the effects go inert. See the panel's picker.
 const NONE_ID = "none";
 const NONE_LABEL = "None (off)";
+/** What the same pick reads as in a mask, on a photo with a stock. */
+const PHOTO_STOCK_LABEL = "Same as photo";
 const NONE_OPTION = { value: -1, label: NONE_LABEL };
 
 // The photo's stock, as an index into FILM_STOCKS (-1 = none). It is a uniform
@@ -377,8 +379,8 @@ export function buildStage(stocks: readonly FilmStockData[] = FILM_STOCKS): Proc
       { name: "spektrafilmFilt", glslType: "vec2" },
       { name: "spektrafilmStock", glslType: "float" },
     ],
-    // A mask's copy shares this stage's spectral textures and the photo's
-    // stock, so a mask changes the stock's settings, never the stock.
+    // A mask's copy shares this stage's spectral textures, which hold every
+    // stock: it develops the one its mask names, or else the photo's.
     mask: { maskable: true },
   };
 }
@@ -764,10 +766,10 @@ export function activate(api: SafelightAPI): void {
   });
 
   // The panel edits whatever useParamScope hands it: the photo's bag in the
-  // dock, a mask's in the Masking panel's Adjust tab. The stock is always the
-  // photo's, and Halation and Grain stay the photo's, so a mask's panel has the
-  // film controls only, which develop the photo's stock again with the mask's
-  // settings on top of the photo's.
+  // dock, a mask's in the Masking panel's Adjust tab. Halation and Grain stay the
+  // photo's, so a mask's panel has the stock and the film controls only, which
+  // develop the scene again inside the mask, on its own stock or the photo's,
+  // with its settings on top of the photo's.
   function SpektrafilmPanel() {
     const Slider = api.components.Slider;
     const { Button, Field, Section, Select, Stack } = api.ui;
@@ -779,8 +781,10 @@ export function activate(api: SafelightAPI): void {
     const values = scope.getParams();
     // The selected stock is DERIVED from the per-image paramBag (re-rendered on
     // every photo switch), not local/global state — so the picker follows the
-    // active photo.
-    const stock = stockIdFromBag(paramBag);
+    // active photo. A mask without a stock of its own develops the photo's.
+    const photoStock = stockIdFromBag(paramBag);
+    const ownStock = inMask ? stockIdFromBag(values) : photoStock;
+    const stock = ownStock === NONE_ID ? photoStock : ownStock;
 
     // No bundled film-stock data → the film controls are useless; show a
     // getting-started view instead (the looks are generated offline from the
@@ -831,9 +835,10 @@ export function activate(api: SafelightAPI): void {
     const KIND_LABEL: Record<string, string> = {
       negative: "Colour negative", cine: "Cinema", slide: "Slide / reversal", bw: "Black & white",
     };
+    const offLabel = inMask && photoStock !== NONE_ID ? PHOTO_STOCK_LABEL : NONE_LABEL;
     const kinds = FILM_STOCKS.map((s) => s.kind).filter((k, i, a) => a.indexOf(k) === i);
     const groups: SelectGroup[] = [
-      { items: [{ value: NONE_ID, label: t(NONE_LABEL) }] },
+      { items: [{ value: NONE_ID, label: t(offLabel) }] },
       ...kinds.map((k) => ({
         title: t(KIND_LABEL[k] ?? k),
         items: FILM_STOCKS.filter((s) => s.kind === k).map((s) => ({ value: s.id, label: s.name })),
@@ -843,31 +848,34 @@ export function activate(api: SafelightAPI): void {
     const isNone = stock === NONE_ID;
     const sections = sectionsFor(activeStock.kind);
 
+    const offTip = inMask
+      ? t("Choose a film stock for this mask only. The rest of the photo stays as it is.")
+      : t("Spektrafilm is off. Choose a film stock to enable it, and switch the photo’s display transform back from “Spektrafilm”.");
+    const picker = h(Field,
+      { label: t("Film stock") },
+      h(Select, {
+        value: ownStock,
+        groups,
+        ariaLabel: t("Film stock"),
+        title: isNone ? offTip : t(activeStock.description),
+        onChange: (id: string) => {
+          scope.setParams({ [K_STOCK]: stockIndexForId(id) });
+          commit();
+        },
+      }));
+
     // The Masking panel's card insets its body and resets what the mask owns,
-    // so a mask's copy is the bare slider group, as core's Basic card is.
+    // so a mask's sliders are the bare group, as core's Basic card's are.
     if (inMask) {
-      return isNone
-        ? h(Section, { title: t("Film"), titleTip: t("This photo has no film stock yet. Choose one in the Spektrafilm Support panel, then shape it here.") }, null)
-        : h(Stack, { gap: 2 }, ...sections[0].ctrls.map(renderCtrl));
+      return h(Stack, { gap: 8 },
+        picker,
+        isNone ? null : h(Stack, { gap: 2 }, ...sections[0].ctrls.map(renderCtrl)));
     }
 
     return h(
       Stack,
       { gap: 8, style: { padding: 12 } },
-      h(Field,
-        { label: t("Film stock") },
-        h(Select, {
-          value: stock,
-          groups,
-          ariaLabel: t("Film stock"),
-          title: isNone
-            ? t("Spektrafilm is off. Choose a film stock to enable it, and switch the photo’s display transform back from “Spektrafilm”.")
-            : t(activeStock.description),
-          onChange: (id: string) => {
-            useDevelopStore.getState().setDynParam(K_STOCK, stockIndexForId(id));
-            commit();
-          },
-        })),
+      picker,
       isNone ? null : sections.map(renderSection),
     );
   }
@@ -879,9 +887,9 @@ export function activate(api: SafelightAPI): void {
     defaultDock: { module: "develop", direction: "right", order: 6, width: 260 },
     modules: ["develop"],
     onReset: () => resetPanel(api),
-    // The same panel edits a mask's film settings in the Masking panel's
-    // Adjust tab. Every stock's controls are a subset of the negative's.
-    mask: { component: SpektrafilmPanel, owns: FILM_CTRLS_NEG.map((c) => `${c.stage}.${c.key}`) },
+    // The same panel edits a mask's stock and film settings in the Masking
+    // panel's Adjust tab. Every stock's controls are a subset of the negative's.
+    mask: { component: SpektrafilmPanel, owns: [K_STOCK, ...FILM_CTRLS_NEG.map((c) => `${c.stage}.${c.key}`)] },
   });
 }
 

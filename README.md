@@ -73,12 +73,14 @@ Per-stock, all live (no re-bake):
 - **Grain** (Amount / Size) — midtone-peaked, per-channel film grain at the
   stock's grain character, resolution-independent (monochrome for B&W stocks).
 - **In masks:** add Spektrafilm Support to a mask from the Masking panel's Adjust tab
-  to develop the photo's stock again inside that mask with different film
-  settings, such as dodging and burning the print or local filtration. The
+  to develop the photo again inside that mask, on a film stock of its own or with
+  different film settings, such as dodging and burning the print or local
+  filtration. The mask's **Film stock** starts on the photo's (**Same as photo**).
+  Pick another for, say, black & white film on part of a colour photo. That works
+  on a photo with no stock too, which keeps its own display transform. The
   mask's settings go on top of the photo's: Exposure and Filtration add, Print,
-  Couplers and Contrast multiply, so at their defaults the mask
-  matches the photo. The mask uses the photo's stock and has no stock picker,
-  Halation or Grain, which stay the photo's. It needs the current processing:
+  Couplers and Contrast multiply, so at their defaults the mask matches the
+  photo. Halation and Grain stay the photo's. Masks need the current processing:
   on a photo edited in an earlier Safelight, use Update processing first.
 
 Halation and grain default to 0 (off) until dialled in. The control set follows

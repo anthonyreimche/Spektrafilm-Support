@@ -286,11 +286,11 @@ function holdsEvery(atlas, table) {
   const maskGrouped = findAll(views.mask, (e) => e.type === ui.Stack && e.props.gap === 2).flatMap((g) => g.children.filter((c) => c && c.type === Slider));
   check("so do the mask's", maskAll.length > 0 && maskGrouped.length === maskAll.length);
 
-  const noneSection = findAll(views["mask with no stock"], (e) => e.type === ui.Section)[0];
+  const maskPicker = findAll(views["mask with no stock"], (e) => e.type === ui.Select)[0];
   check(
-    "in a mask with no stock the header's tooltip says to pick one",
-    noneSection?.props.title === "Film" && /no film stock yet/.test(noneSection?.props.titleTip ?? ""),
-    noneSection?.props.titleTip,
+    "in a mask with no stock the picker's tooltip says the pick is the mask's",
+    /for this mask only/.test(maskPicker?.props.title ?? ""),
+    maskPicker?.props.title,
   );
 
   const sections = findAll(dock, (e) => e.type === ui.Section);

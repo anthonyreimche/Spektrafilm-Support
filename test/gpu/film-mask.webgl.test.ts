@@ -9,7 +9,9 @@
 // filtration add, print exposure, coupler amount and contrast multiply. Inside
 // the mask the frame must therefore be the photo developed with the combined
 // settings, which the stage itself renders unmasked; outside it, the photo's
-// own frame, bit for bit. The settings below combine exactly in binary, so the
+// own frame, bit for bit. A mask may name a stock of its own, which stands in
+// for the photo's inside it, whether or not the photo has one (issue 616). The
+// settings below combine exactly in binary, so the
 // copy's uniforms and the combined photo's are the same floats.
 
 import { describe, expect, it } from "vitest";
@@ -30,6 +32,8 @@ const W = 256;
 const H = 48;
 const FILM = "spektrafilm-support.film";
 const NEGATIVE = FILM_STOCKS.findIndex((s) => s.kind === "negative");
+const BW = FILM_STOCKS.findIndex((s) => s.kind === "bw");
+const NONE = -1;
 
 // The spectral table marks opaque bins with a base density of 1e6, past
 // binary16's largest value, so the upload stores infinity. Any density in the
@@ -66,8 +70,7 @@ type Settings = Record<"sfExposure" | "sfPrintExp" | "sfCouplerAmt" | "sfContras
 
 const bag = (s: Settings): Record<string, number> =>
   Object.fromEntries(Object.entries(s).map(([k, v]) => [`${FILM}.${k}`, v]));
-// The photo's stock. A mask's bag never holds it, so its copy develops the photo's.
-const photoBag = (s: Settings): Record<string, number> => ({ ...bag(s), [`${FILM}.sfStock`]: NEGATIVE });
+const withStock = (s: Settings, stock: number): Record<string, number> => ({ ...bag(s), [`${FILM}.sfStock`]: stock });
 
 const PHOTO: Settings = { sfExposure: 0.25, sfPrintExp: 1.25, sfCouplerAmt: 0.75, sfContrast: 1, sfFiltM: 5, sfFiltY: -4 };
 const MASK: Settings = { sfExposure: 0.75, sfPrintExp: 0.75, sfCouplerAmt: 1.25, sfContrast: 1.25, sfFiltM: 10, sfFiltY: 8 };
@@ -75,15 +78,16 @@ const COMBINED: Settings = { sfExposure: 1, sfPrintExp: 0.9375, sfCouplerAmt: 0.
 const AT_REST: Settings = { sfExposure: 0, sfPrintExp: 1, sfCouplerAmt: 1, sfContrast: 1, sfFiltM: 0, sfFiltY: 0 };
 
 // A linear gradient whose step sits at u = 0.5: the right half is covered.
-const rightHalf = (settings: Settings): Mask => ({
-  id: "m",
+// Without a stock its copy develops the photo's.
+const rightHalf = (settings: Settings, stock?: number, id = "m"): Mask => ({
+  id,
   name: "Mask",
   visible: true,
   invert: false,
   opacity: 100,
   adj: defaultMaskAdjustments(),
   panels: ["spektrafilm-support.panel"],
-  bag: bag(settings),
+  bag: stock === undefined ? bag(settings) : withStock(settings, stock),
   components: [{ id: "right", kind: "linear", mode: "add", invert: false, linear: { x0: 0.5, y0: 0, x1: 0.5001, y1: 0 } }],
 });
 
@@ -94,13 +98,13 @@ const right = (x: number) => x > W / 2 + 2;
 
 /** Frames in sequence on one renderer: renderers share one context, and a
  *  nested one's dispose() tears down GL state the outer one relies on. */
-function frames(runs: { photo: Settings; masks: Mask[] }[]): Frame[] {
+function frames(runs: { photo: Settings; stock?: number; masks: Mask[] }[]): Frame[] {
   const stages = [...builtinStages(), buildStage() as ProcessingStageContribution];
   return withRenderer({ stages, pipeline: LINEAR_PROBE_PIPELINE }, (r) => {
     r.setImage(SCENE);
     r.setStageTextures(TEXTURES);
-    return runs.map(({ photo, masks }) => {
-      r.setContributedParams(photoBag(photo));
+    return runs.map(({ photo, stock = NEGATIVE, masks }) => {
+      r.setContributedParams(withStock(photo, stock));
       r.setParams(identityParams({ processVersion: 2, masks }));
       const f = r.captureFloatFrame();
       if (!f) throw new Error("captureFloatFrame returned null");
@@ -157,5 +161,54 @@ describe("Spektrafilm's film stage in a mask", () => {
     const all = difference(idle, off, () => true);
     console.log(`[sf-gpu] mask at rest: worst ${all.max.toExponential(2)} at ${all.worst}`);
     expect(all.max).toBeLessThanOrEqual(1e-6);
+  });
+
+  it("develops a mask's own stock inside it on a photo without one, and leaves the rest as it was", () => {
+    const [off, on, inverted, film] = frames([
+      { photo: AT_REST, stock: NONE, masks: [] },
+      { photo: AT_REST, stock: NONE, masks: [rightHalf(MASK, BW)] },
+      { photo: AT_REST, stock: NONE, masks: [{ ...rightHalf(MASK, BW), invert: true }] },
+      { photo: MASK, stock: BW, masks: [] },
+    ]);
+    expect(difference(on, off, left).max).toBe(0);
+    expect(difference(on, off, right).rms).toBeGreaterThan(1e-2);
+    expect(difference(on, film, right).max).toBeLessThanOrEqual(1e-6);
+    expect(difference(inverted, off, right).max).toBe(0);
+    expect(difference(inverted, film, left).max).toBeLessThanOrEqual(1e-6);
+  });
+
+  it("ignores settings left on a photo whose stock is off", () => {
+    const [on, film] = frames([
+      { photo: PHOTO, stock: NONE, masks: [rightHalf(MASK, BW)] },
+      { photo: MASK, stock: BW, masks: [] },
+    ]);
+    expect(difference(on, film, right).max).toBeLessThanOrEqual(1e-6);
+  });
+
+  it("develops a mask's own stock instead of the photo's, with the mask's settings on top", () => {
+    const [off, on, film] = frames([
+      { photo: PHOTO, masks: [] },
+      { photo: PHOTO, masks: [rightHalf(MASK, BW)] },
+      { photo: COMBINED, stock: BW, masks: [] },
+    ]);
+    expect(difference(on, off, left).max).toBe(0);
+    expect(difference(on, off, right).rms).toBeGreaterThan(1e-2);
+    expect(difference(on, film, right).max).toBeLessThanOrEqual(1e-6);
+  });
+
+  it("develops the scene, not the first mask's print, where two masks with stocks overlap", () => {
+    const [both, second] = frames([
+      { photo: AT_REST, stock: NONE, masks: [rightHalf(MASK, BW, "a"), rightHalf(AT_REST, NEGATIVE, "b")] },
+      { photo: AT_REST, stock: NONE, masks: [rightHalf(AT_REST, NEGATIVE, "b")] },
+    ]);
+    expect(difference(both, second, right).max).toBeLessThanOrEqual(1e-6);
+  });
+
+  it("changes nothing while neither the photo nor the mask has a stock", () => {
+    const [off, idle] = frames([
+      { photo: AT_REST, stock: NONE, masks: [] },
+      { photo: AT_REST, stock: NONE, masks: [rightHalf(MASK, NONE)] },
+    ]);
+    expect(difference(idle, off, () => true).max).toBeLessThanOrEqual(1e-6);
   });
 });

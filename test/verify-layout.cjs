@@ -72,8 +72,10 @@ const widthOf = (text, px) =>
   const root = rig({ [STOCK]: kindIndex("negative") }, {}).render();
   check("a mask's copy adds no inset of its own: the card insets it", root?.type === ui.Stack && root.props.style === undefined, JSON.stringify(root?.props.style));
   check("its sliders sit in the card with no sub-section around them", findAll(root, (e) => e.type === ui.Section).length === 0);
-  const sliders = root?.children?.filter((c) => c && c.type === Slider) ?? [];
-  check("they are one Stack gap 2, as core's panels' are", root?.props.gap === 2 && sliders.length === 6, `gap ${root?.props.gap}, ${sliders.length} sliders`);
+  const group = findAll(root, (e) => e.type === ui.Stack && e.props.gap === 2)[0];
+  const sliders = group?.children.filter((c) => c && c.type === Slider) ?? [];
+  check("they are one Stack gap 2, as core's panels' are", sliders.length === 6, `${sliders.length} sliders`);
+  check("under the stock picker, spaced as in the dock", root?.props.gap === 8 && root.children[0]?.type === ui.Field && root.children[1] === group);
 
   const none = rig({}, {}).render();
   check("with no stock on the photo the mask's copy has no inset of its own either", none?.props?.style === undefined, JSON.stringify(none?.props?.style));
