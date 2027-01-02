@@ -12,6 +12,8 @@ four families — colour negative, cinema, **slide/reversal**, and **black &
 white** — and live controls for exposure, print exposure, coupler strength,
 contrast/grade, enlarger filtration, halation and grain.
 
+![Two film stocks are picked for one photo of a water buffalo: Kodak Portra 400 in colour, then Kodak Tri-X 400 in black and white.](media/clip-stocks.webp)
+
 Three light paths run through the one engine port:
 
 - **Colour negative / cinema** — the full five-stage negative→enlarger→print→scan.

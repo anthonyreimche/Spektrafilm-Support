@@ -1,9 +1,14 @@
 {
 	"id": "spektrafilm-support",
 	"name": "Spektrafilm Support",
-	"version": "2.6.0",
+	"version": "2.6.1",
 	"description": "Real-time spectral film simulation — colour negative, slide and black & white, run live per pixel on the GPU through Spektrafilm's full expose → develop → print → scan pipeline, with halation and grain.",
 	"icon": "https://cdn.jsdelivr.net/gh/anthonyreimche/Spektrafilm-Support@main/media/icon-2.jpg",
+	"screenshots": [
+		"https://cdn.jsdelivr.net/gh/anthonyreimche/Spektrafilm-Support@main/media/still.webp",
+		"https://cdn.jsdelivr.net/gh/anthonyreimche/Spektrafilm-Support@main/media/clip-stocks.webp",
+		"https://cdn.jsdelivr.net/gh/anthonyreimche/Spektrafilm-Support@main/media/panel.webp"
+	],
 	"author": "Anthony Reimche",
 	"main": "dist/index.js",
 	"license": "GPL-3.0-or-later",
